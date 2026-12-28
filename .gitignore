@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.nota/
+reports/
+*.local.json
+fixtures/private/
+.DS_Store
+*.tsbuildinfo

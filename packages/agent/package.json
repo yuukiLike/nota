@@ -1,0 +1,10 @@
+{
+  "name": "@nota/agent",
+  "private": true,
+  "type": "module",
+  "scripts": {},
+  "dependencies": {
+    "zod": "3.25.76"
+  },
+  "exports": "./index.ts"
+}

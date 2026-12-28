@@ -1,0 +1,33 @@
+{
+  "name": "nota",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.14.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm build && pnpm start",
+    "dev:lab": "pnpm --filter @nota/lab build && node --import tsx --import ./scripts/env.mjs apps/lab/server.ts",
+    "start": "node --import tsx --import ./scripts/env.mjs apps/api/start.ts",
+    "build": "pnpm --parallel --filter @nota/web --filter @nota/lab run build",
+    "eval": "node --import tsx --import ./scripts/env.mjs packages/evals/cli.ts",
+    "fixtures:audio": "node scripts/audio.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:web": "tsx tests/browser.ts",
+    "proof": "tsx tests/quota.ts",
+    "check": "pnpm typecheck && pnpm test && pnpm build && pnpm proof && pnpm test:web",
+    "format": "prettier --write apps packages tests scripts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "playwright": "1.63.0",
+    "prettier": "3.6.2",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  }
+}

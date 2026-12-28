@@ -1,0 +1,5 @@
+dist
+node_modules
+.nota
+reports
+fixtures/private

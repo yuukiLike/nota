@@ -1,0 +1,11 @@
+{
+  "name": "@nota/evals",
+  "private": true,
+  "type": "module",
+  "scripts": {},
+  "dependencies": {
+    "@nota/agent": "workspace:*",
+    "zod": "3.25.76"
+  },
+  "exports": "./index.ts"
+}

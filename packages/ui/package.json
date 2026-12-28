@@ -1,0 +1,16 @@
+{
+  "name": "@nota/ui",
+  "private": true,
+  "type": "module",
+  "scripts": {},
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "lucide-react": "1.66.0"
+  },
+  "exports": {
+    ".": "./index.tsx",
+    "./audio": "./audio.ts",
+    "./style.css": "./style.css"
+  }
+}
