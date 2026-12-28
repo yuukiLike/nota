@@ -1,0 +1,9 @@
+{
+  "name": "@nota/bridge",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@nota/client": "workspace:*",
+    "serialport": "13.0.0"
+  }
+}

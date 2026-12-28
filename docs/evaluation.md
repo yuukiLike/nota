@@ -38,7 +38,7 @@ pnpm eval --live --a prompts/candidate.txt --b prompts/candidate.txt --rounds 3
 pnpm eval --live --asr --ids 01,04,09
 ```
 
-模型适配器使用 `POST <URL>/chat/completions`，需要支持 `messages`、`tools`、`tool_choice: auto`、温度 0、`max_tokens` 和函数调用。每轮均开放 `search_notes` 和 `create_todo`。转写使用 `POST <ASR_URL>/audio/transcriptions`，发送 multipart 的 model、language 和 file，读取 text 字段。其他协议可扩展 [provider.ts](../packages/agent/provider.ts)。本机测试模拟协议响应，没有验证具体服务商的效果或可用性。
+[MiniMax 预设](minimax.md) 使用专用推理参数和输出上限。通用模型适配器使用 `POST <URL>/chat/completions`，需要支持 `messages`、`tools`、`tool_choice: auto`、温度 0、`max_tokens` 和函数调用。每轮均开放 `search_notes` 和 `create_todo`。转写使用 `POST <ASR_URL>/audio/transcriptions`，发送 multipart 的 model、language 和 file，读取 text 字段。其他协议可扩展 [provider.ts](../packages/agent/provider.ts)。本机测试模拟协议响应，没有验证具体服务商的效果或可用性。
 
 ## 解读报告
 

@@ -1,3 +1,4 @@
+import { wavHeader } from '../client/wav.ts'
 // Normalize browser codecs and imported clips before submitting to Nota.
 export async function normalize(file: Blob) {
   if (!file.size || file.size > 12_000_000) throw Error('录音为空或文件超过 12 MB')
@@ -7,21 +8,7 @@ export async function normalize(file: Blob) {
   const length = Math.min(audio.length, 160000)
   const data = new Uint8Array(44 + length * 2)
   const view = new DataView(data.buffer)
-  const u32 = (p: number, x: number) => view.setUint32(p, x, true)
-  const u16 = (p: number, x: number) => view.setUint16(p, x, true)
-  const write = (p: number, s: string) => data.set(new TextEncoder().encode(s), p)
-  write(0, 'RIFF')
-  u32(4, data.length - 8)
-  write(8, 'WAVEfmt ')
-  u32(16, 16)
-  u16(20, 1)
-  u16(22, 1)
-  u32(24, 16000)
-  u32(28, 32000)
-  u16(32, 2)
-  u16(34, 16)
-  write(36, 'data')
-  u32(40, length * 2)
+  data.set(wavHeader(length * 2))
   const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i))
   for (let i = 0; i < length; i++) {
     const value = channels.reduce((sum, channel) => sum + channel[i], 0) / channels.length

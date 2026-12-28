@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  Smartphone,
   BookOpen,
   Check,
   ChevronDown,
@@ -21,27 +22,22 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import { Brand, Modal, Failure, request, message, time } from '@nota/ui'
-import type { Result } from '../../packages/agent/index.ts'
+import type { Run, State } from '../../packages/client/index.ts'
 import Landscape from './Landscape.tsx'
+import Devices, { CompareVoice, type Voice } from './Devices.tsx'
 import Composer from './Composer.tsx'
 import '@nota/ui/style.css'
 import './web.css'
 
-type Config = { signedIn: boolean; demo: string[]; model: string; asr: boolean }
-type Run = {
-  id: string
-  input: string
-  created: string
-  state: string
-  result?: Result
-  failure?: string
-  verified: boolean
-  audio: boolean
-  proposal?: string
-  expires?: string
+type Config = {
+  localAsr: boolean
+  processing: string
+  mobileUrl?: string
+  signedIn: boolean
+  demo: string[]
+  model: string
+  asr: boolean
 }
-type Todo = { id: string; created: string; title: string; done: boolean; run: string }
-type State = { owner: string; used: number; runs: Run[]; todos: Todo[] }
 const examples = [
   { icon: NotebookPen, label: '记个想法', text: '北辰试单先做 30 套，改成 12 套。只记一下。' },
   { icon: MessageCircleQuestion, label: '查询历史', text: '北辰试单最后几套？别建待办。' },
@@ -62,7 +58,9 @@ function RunItem({
   r,
   act,
   retry,
+  voiceOwner,
 }: {
+  voiceOwner?: string
   r: Run
   act: (route: string) => void
   retry: (v: string) => void
@@ -109,6 +107,16 @@ function RunItem({
       {r.audio && (!r.verified || open) && (
         <div className="inset">
           <audio controls preload="none" src={'/api/nota/runs/' + r.id + '/audio'} />
+          {open && (r.verified || r.failure) && (
+            <button
+              className="soft bad"
+              onClick={() => {
+                if (window.confirm('永久删除这条便签的录音？文字、引用和待办会保留。')) act('audio')
+              }}
+            >
+              删除这段录音
+            </button>
+          )}
         </div>
       )}
       {(open || (r.audio && !r.verified) || r.failure) && (
@@ -153,6 +161,7 @@ function RunItem({
           <button className="secondary" onClick={() => act('verify')}>
             原话无误
           </button>
+          {voiceOwner && r.audio && <CompareVoice owner={voiceOwner} runId={r.id} />}
           <small>核对后可用作历史依据</small>
         </div>
       )}
@@ -179,6 +188,21 @@ function App() {
   const [config, setConfig] = useState<Config>()
   const [data, setData] = useState<State>()
   const [error, setError] = useState('')
+  const [devices, setDevices] = useState(false)
+  const [voice, setVoice] = useState<Voice>()
+  useEffect(() => {
+    setVoice(undefined)
+    if (!data || config?.demo.length) return
+    let active = true
+    request<Voice>('voice', undefined, { headers: { 'X-Nota-Account': encodeURIComponent(data.owner) } })
+      .then((v) => {
+        if (active) setVoice(v)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [data?.owner])
   const [profile, setProfile] = useState(false)
   const [page, setPage] = useState('notes')
   const [draft, setDraft] = useState('')
@@ -187,7 +211,11 @@ function App() {
   const [loginForm, setLoginForm] = useState(false)
   const refresh = async () => {
     const next = await request<State>('state')
-    if (data && next.owner !== data.owner) setDraft('')
+    if (data && next.owner !== data.owner) {
+      setDraft('')
+      setDevices(false)
+      setProfile(false)
+    }
     setData(next)
   }
   async function login(id: string, password = '') {
@@ -207,6 +235,7 @@ function App() {
     } catch (e) {
       if (e instanceof Failure && e.status === 401 && data) {
         setData(undefined)
+        setDevices(false)
         setLoginForm(true)
         setProfile(false)
       }
@@ -322,7 +351,10 @@ function App() {
         <div hidden={tasks}>
           <Composer
             key={data.owner}
+            openDevices={() => setDevices(true)}
             asr={config.asr}
+            localAsr={config.localAsr}
+            processing={config.processing}
             owner={data.owner}
             used={data.used}
             draft={draft}
@@ -382,7 +414,14 @@ function App() {
                     r={r}
                     key={r.id}
                     retry={fill}
-                    act={(route) => update('nota/runs/' + r.id + '/' + route)}
+                    voiceOwner={voice?.enabled && voice.enrolled ? data.owner : undefined}
+                    act={(route) =>
+                      update(
+                        'nota/runs/' + r.id + '/' + route,
+                        {},
+                        route === 'audio' ? 'DELETE' : 'POST',
+                      )
+                    }
                   />
                 ))}
                 {!notes.length && <p className="empty">没有符合条件的记录</p>}
@@ -432,6 +471,19 @@ function App() {
           {config.model} {config.demo.length > 0 ? ' · 本地体验' : ''}
         </footer>
       </main>
+      {devices && (
+        <Devices
+          key={data.owner}
+          owner={data.owner}
+          demo={!!config.demo.length}
+          mobileUrl={config.mobileUrl}
+          close={() => {
+            setDevices(false)
+            void perform(refresh)
+          }}
+          updateVoice={setVoice}
+        />
+      )}
       {profile && (
         <Modal title="账户设置" close={() => setProfile(false)}>
           <div className="stack">
@@ -449,8 +501,20 @@ function App() {
               当前使用{config.model}。
               {config.demo.length
                 ? '体验账号仅供本机演示，切换账号可查看数据隔离。'
-                : '提交的内容会交给已配置的模型处理。'}
+                : config.model === '离线规则'
+                  ? '当前使用本机规则。'
+                  : '提交的内容会交给已配置的模型处理。'}
             </p>
+            <button
+              className="secondary"
+              onClick={() => {
+                setProfile(false)
+                setDevices(true)
+              }}
+            >
+              <Smartphone />
+              设备与声纹
+            </button>
             {config.demo.length ? (
               config.demo
                 .filter((name) => name !== data.owner)

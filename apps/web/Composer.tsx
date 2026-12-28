@@ -1,22 +1,33 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Headphones, ArrowUp, FileAudio2, Mic, Square, X, LoaderCircle } from 'lucide-react'
 import { message, request, Modal } from '@nota/ui'
+import { useRecorder } from './useRecorder.ts'
 import { normalize } from '@nota/ui/audio'
 
 type Props = {
+  openDevices: () => void
   owner: string
   asr: boolean
+  localAsr: boolean
+  processing: string
   used: number
   onSent: () => Promise<void>
   draft: string
   setDraft: (v: string) => void
 }
-export default function Composer({ owner, asr, used, onSent, draft, setDraft }: Props) {
+export default function Composer({
+  openDevices,
+  owner,
+  asr,
+  localAsr,
+  processing,
+  used,
+  onSent,
+  draft,
+  setDraft,
+}: Props) {
   const file = useRef<HTMLInputElement>(null)
-  const recorder = useRef<MediaRecorder | null>(null)
   const [examples, setExamples] = useState(false)
-  const [recording, setRecording] = useState(false)
-  const [elapsed, setElapsed] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [wav, setWav] = useState<string>()
@@ -31,9 +42,6 @@ export default function Composer({ owner, asr, used, onSent, draft, setDraft }: 
       setDraft(body.text)
       setError('上次提交未收到回执，重试将沿用原编号。')
     }
-    return () => {
-      recorder.current?.stream.getTracks().forEach((t) => t.stop())
-    }
   }, [])
   async function load(blob: Blob) {
     setBusy(true)
@@ -46,38 +54,7 @@ export default function Composer({ owner, asr, used, onSent, draft, setDraft }: 
       setBusy(false)
     }
   }
-  async function record() {
-    if (recorder.current?.state === 'recording') {
-      recorder.current.stop()
-      return
-    }
-    setError('')
-    let stream: MediaStream | undefined
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const mic = new MediaRecorder(stream)
-      recorder.current = mic
-      const chunks: Blob[] = []
-      mic.ondataavailable = (e) => chunks.push(e.data)
-      mic.onstop = () => {
-        clearInterval(timer)
-        clearTimeout(stop)
-        mic.stream.getTracks().forEach((t) => t.stop())
-        setRecording(false)
-        load(new Blob(chunks))
-      }
-      mic.start()
-      const timer = setInterval(() => setElapsed((v) => v + 1), 1000)
-      const stop = setTimeout(() => {
-        if (mic.state === 'recording') mic.stop()
-      }, 9900)
-      setElapsed(0)
-      setRecording(true)
-    } catch {
-      stream?.getTracks().forEach((t) => t.stop())
-      setError('麦克风不可用，可以导入录音或直接输入。')
-    }
-  }
+  const { record, elapsed, recording, pending } = useRecorder(load, setError)
   async function example(name: string) {
     setBusy(true)
     setError('')
@@ -93,8 +70,25 @@ export default function Composer({ owner, asr, used, onSent, draft, setDraft }: 
       setBusy(false)
     }
   }
+  async function preview() {
+    if (!localAsr || !wav || draft.trim() || busy) return
+    setError('')
+    setBusy(true)
+    try {
+      const { text } = await request<{ text: string }>(
+        'nota/preview',
+        { wav },
+        { headers: { 'X-Nota-Account': encodeURIComponent(owner) } },
+      )
+      setDraft(text)
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   async function submit() {
-    if (busy || recording || (!draft.trim() && !(wav && asr))) return
+    if (pending || busy || recording || (!draft.trim() && !(wav && asr))) return
     const payload = { text: draft.trim(), wav }
     const body = JSON.stringify(payload)
     const key = previous.current?.body === body ? previous.current.key : crypto.randomUUID()
@@ -104,7 +98,11 @@ export default function Composer({ owner, asr, used, onSent, draft, setDraft }: 
     try {
       sessionStorage.setItem(cacheKey, JSON.stringify(previous.current))
       await request('nota/runs', payload, {
-        headers: { 'Idempotency-Key': key, 'X-Nota-Account': encodeURIComponent(owner) },
+        headers: {
+          'Idempotency-Key': key,
+          'X-Nota-Mode': processing,
+          'X-Nota-Account': encodeURIComponent(owner),
+        },
       })
       previous.current = null
       sessionStorage.removeItem(cacheKey)
@@ -126,7 +124,9 @@ export default function Composer({ owner, asr, used, onSent, draft, setDraft }: 
           placeholder={
             wav
               ? asr
-                ? '可输入原话，留空则发送给转写服务'
+                ? localAsr
+                  ? '可输入原话，留空则在本机转写'
+                  : '可输入原话，留空则发送给转写服务'
                 : '离线模式请填入录音的原话'
               : '记下一个想法，或问问之前的事…'
           }
@@ -142,22 +142,44 @@ export default function Composer({ owner, asr, used, onSent, draft, setDraft }: 
           <div className="attachment">
             <div className="row">
               <audio src={'data:audio/wav;base64,' + wav} controls />
-              <button className="icon" onClick={() => setWav(undefined)} aria-label="移除录音">
+              <button
+                className="icon"
+                disabled={busy}
+                onClick={() => setWav(undefined)}
+                aria-label="移除录音"
+              >
                 <X />
               </button>
             </div>
             <small>
-              {asr && !draft.trim() ? '提交后将发送给已配置的转写服务。' : '将使用上方填写的原话。'}
-              录音随便签保存在本地数据库中。
+              {asr && !draft.trim()
+                ? localAsr
+                  ? '录音将在本机转写。'
+                  : '提交后将发送给已配置的转写服务。'
+                : '将使用上方填写的原话。'}
+              提交后录音随便签保存。
             </small>
+            {localAsr && (
+              <div className="row wrap">
+                {!draft.trim() && (
+                  <button className="soft good" disabled={busy} onClick={preview}>
+                    试转写 · 不扣次
+                  </button>
+                )}
+                <small>提交前请核对人名、数字和否定词。</small>
+              </div>
+            )}
           </div>
         )}
         <div className="row spread">
           <div className="row">
             <button
               className={recording ? 'record on' : 'record'}
-              disabled={busy || !!wav}
-              onClick={record}
+              disabled={busy || pending || !!wav}
+              onClick={() => {
+                setError('')
+                void record()
+              }}
               title="最多录制 10 秒"
             >
               {recording ? (
@@ -176,7 +198,7 @@ export default function Composer({ owner, asr, used, onSent, draft, setDraft }: 
               className="icon"
               aria-label="导入录音"
               title="导入录音 · 最长 10 秒"
-              disabled={busy || recording}
+              disabled={busy || recording || pending}
               onClick={() => file.current?.click()}
             >
               <FileAudio2 />
@@ -184,7 +206,7 @@ export default function Composer({ owner, asr, used, onSent, draft, setDraft }: 
             <button
               className="soft sample"
               onClick={() => setExamples(true)}
-              disabled={busy || recording}
+              disabled={busy || recording || pending}
             >
               录音样本
             </button>
@@ -204,7 +226,7 @@ export default function Composer({ owner, asr, used, onSent, draft, setDraft }: 
             <small className="desktop">{draft.length > 1750 ? draft.length + ' / 2000' : '⌘ ↵'}</small>
             <button
               className="primary send"
-              disabled={recording || busy || (!draft.trim() && !(wav && asr))}
+              disabled={pending || recording || busy || (!draft.trim() && !(wav && asr))}
               onClick={submit}
             >
               {busy ? <LoaderCircle className="spin" /> : <ArrowUp />}
@@ -218,7 +240,11 @@ export default function Composer({ owner, asr, used, onSent, draft, setDraft }: 
           <div className="stack">
             <p className="sub">
               选择后会替换当前草稿，不会自动播放或提交。
-              {asr ? '可提交给转写服务。' : '离线模式会同时填入标注原话。'}
+              {asr
+                ? localAsr
+                  ? '可试用本机转写。'
+                  : '可提交给转写服务。'
+                : '离线模式会同时填入标注原话。'}
               提交样本和正常记录一样消耗额度。
             </p>
             {[
@@ -250,6 +276,14 @@ export default function Composer({ owner, asr, used, onSent, draft, setDraft }: 
         </p>
       )}
       <div className="quota row" title="Free 每人每天 10 次，上海时间零点恢复">
+        <button
+          type="button"
+          className="setup-link"
+          onClick={openDevices}
+          disabled={recording || pending}
+        >
+          连接设备
+        </button>
         <span className="meter">
           {Array.from({ length: 10 }, (_, n) => (
             <i key={n} className={n < used ? 'used' : ''} />

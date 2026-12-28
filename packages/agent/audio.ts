@@ -1,3 +1,4 @@
+import { wavHeader } from '../client/wav.ts'
 export function validWav(audio: Buffer) {
   const str = (pos: number) => audio.toString('ascii', pos, pos + 4)
   return !(
@@ -18,4 +19,10 @@ export function validWav(audio: Buffer) {
     audio.readUInt32LE(40) !== audio.length - 44 ||
     audio.readUInt32LE(4) !== audio.length - 8
   )
+}
+
+export function pcmWav(pcm: Buffer) {
+  const data = pcm.subarray(0, 320000)
+  if (data.length < 8000 || data.length % 2) throw Error('录音太短，请按住屏幕再说话')
+  return Buffer.concat([wavHeader(data.length), data])
 }

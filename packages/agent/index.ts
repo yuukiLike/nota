@@ -1,31 +1,22 @@
+import type { Note, Event, Result } from './types.ts'
+export type { Note, Event, Result } from './types.ts'
 import { z } from 'zod'
 import { readFileSync } from 'node:fs'
 
 export const prompt = (name: 'baseline' | 'candidate') =>
   readFileSync(new URL('../../prompts/' + name + '.txt', import.meta.url), 'utf8').trim()
 
-export type Note = { id: string; text: string }
-export type Event =
-  | { tool: 'search_notes'; query: string; ids: string[] }
-  | { tool: 'create_todo'; title: string; sourceIds: string[] }
-export type Result = {
-  summary: string
-  events: Event[]
-  sources: Note[]
-  proposal?: { title: string; sourceIds: string[] }
-  tokens: number | null
-  calls: number
-}
 export type Search = (query: string) => Promise<Note[]>
 type Call = { id: string; type: 'function'; function: { name: string; arguments: string } }
 export type Message = {
   role: 'system' | 'user' | 'assistant' | 'tool'
   content: string | null
+  reasoning_content?: string | null
   tool_call_id?: string
   tool_calls?: Call[]
 }
 export type Model = (messages: Message[]) => Promise<{
-  message: { content?: string | null; tool_calls?: Call[] }
+  message: { content?: string | null; reasoning_content?: string | null; tool_calls?: Call[] }
   tokens?: number
 }>
 
@@ -108,7 +99,8 @@ export async function runAgent(
       hits.forEach((hit) => found.set(hit.id, hit))
       events.push({ tool: 'search_notes', query, ids: hits.map((n) => n.id) })
       messages.push(
-        { role: 'assistant', content: content ?? null, tool_calls: actions },
+        // Keep provider reasoning in this conversation only, never in Result or the ledger.
+        { ...turn.message, role: 'assistant', content: content ?? null, tool_calls: actions },
         { role: 'tool', tool_call_id: action.id, content: JSON.stringify(hits) },
       )
       continue

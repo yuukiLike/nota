@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "Nota",
+    "slug": "nota-mobile",
+    "version": "0.1.0",
+    "platforms": ["ios", "android"],
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "允许 Nota 在你点击录音时采集语音。点「试转写」或「提交」才会将录音上传到 Nota 电脑。",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ]
+    ]
+  }
+}

@@ -12,7 +12,14 @@ export class HttpError extends Error {
 export const digest = (s: string) => createHash('sha256').update(s).digest('hex')
 const today = "(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date"
 
-export async function admit(pool: Pool, owner: string, key: string, input: string, audio?: Buffer) {
+export async function admit(
+  pool: Pool,
+  owner: string,
+  key: string,
+  input: string,
+  audio: Buffer | undefined,
+  processing: string,
+) {
   const fingerprint = digest(JSON.stringify([input, audio?.toString('base64')]))
   return transaction(pool, async (c) => {
     // At READ COMMITTED the statement after this lock sees the previous owner's commit.
@@ -31,11 +38,11 @@ export async function admit(pool: Pool, owner: string, key: string, input: strin
       'WITH billing AS (SELECT ' +
         today +
         ' AS day) ' +
-        'INSERT INTO nota_runs(owner,request_key,fingerprint,bill_day,slot,input,audio,verified) ' +
-        'SELECT $1,$2,$3,day,n,$4,$5,$6 FROM billing,generate_series(1,10) AS s(n) ' +
+        'INSERT INTO nota_runs(owner,request_key,fingerprint,bill_day,slot,input,audio,verified,processing) ' +
+        'SELECT $1,$2,$3,day,n,$4,$5,$6,$7 FROM billing,generate_series(1,10) AS s(n) ' +
         "WHERE NOT EXISTS (SELECT FROM nota_runs WHERE owner=$1 AND bill_day=day AND slot=n AND state<>'failed') " +
         'ORDER BY n LIMIT 1 RETURNING id,state',
-      [owner, key, fingerprint, input, audio, !audio],
+      [owner, key, fingerprint, input, audio, !audio, processing],
     )
     if (!result.rowCount) throw new HttpError(429, '今日 10 次已用完，上海时间零点恢复')
     return { ...result.rows[0], replay: false }

@@ -38,3 +38,33 @@ CREATE TABLE IF NOT EXISTS nota_todos (
   done boolean NOT NULL DEFAULT false,
   created timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
+-- Rotating the account password also invalidates pending codes and device credentials.
+CREATE TABLE IF NOT EXISTS nota_pair_codes (
+  owner text NOT NULL REFERENCES nota_accounts,
+  kind text NOT NULL CHECK (kind IN ('atom','mobile')),
+  code_hash text UNIQUE NOT NULL,
+  issuer text NOT NULL REFERENCES nota_sessions(token_hash) ON DELETE CASCADE,
+  expires timestamptz NOT NULL,
+  PRIMARY KEY(owner, kind)
+);
+CREATE TABLE IF NOT EXISTS nota_devices (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner text NOT NULL REFERENCES nota_accounts,
+  kind text NOT NULL CHECK (kind IN ('atom','mobile')),
+  label text NOT NULL,
+  board_id text UNIQUE,
+  version text,
+  token_hash text UNIQUE NOT NULL,
+  created timestamptz NOT NULL DEFAULT clock_timestamp(),
+  expires timestamptz NOT NULL DEFAULT clock_timestamp() + interval '30 days'
+);
+CREATE INDEX IF NOT EXISTS nota_device_owner ON nota_devices(owner);
+CREATE TABLE IF NOT EXISTS nota_voiceprints (
+  owner text PRIMARY KEY REFERENCES nota_accounts,
+  template bytea NOT NULL,
+  consented timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+-- Pre-migration work has no recorded consent for external processing.
+ALTER TABLE nota_runs ADD COLUMN IF NOT EXISTS processing text NOT NULL DEFAULT 'offline/manual';

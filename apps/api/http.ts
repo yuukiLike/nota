@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { validWav } from '@nota/agent'
+import { ServiceError, validWav } from '@nota/agent'
 import fastify, { type FastifyRequest } from 'fastify'
 import serve from '@fastify/static'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -7,16 +7,39 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { Pool } from 'pg'
 import { admit, decide, digest, getRun, HttpError, state } from './ledger.ts'
-import { type Engine } from './worker.ts'
+import { checkOwner, credentials, registerDevices, throttle } from './devices.ts'
+import { registerVoice, type VoiceEngine } from './voice.ts'
+import { processing, type Engine } from './worker.ts'
 
 export const demoUsers = { 林舟: '', 小北: '' }
 export function accounts(): Record<string, string> {
   const raw = process.env.NOTA_USERS
   if (!raw) {
-    if (process.env.NOTA_LIVE === '1') throw Error('真实模式需配置 NOTA_USERS')
+    if (
+      process.env.NOTA_LIVE === '1' ||
+      process.env.NOTA_MOBILE_ORIGIN ||
+      process.env.NOTA_VOICE === '1'
+    )
+      throw Error('真实模式、远程接入或声纹需配置 NOTA_USERS，可运行 pnpm setup:local')
     return demoUsers
   }
-  const users = z.record(z.string().min(1).max(40), z.string().min(10)).parse(JSON.parse(raw))
+  let users: Record<string, string>
+  try {
+    users = z
+      .record(
+        z
+          .string()
+          .min(1)
+          .max(40)
+          .regex(/^[^\p{C}]+$/u),
+        z.string().min(10).max(500),
+      )
+      .parse(JSON.parse(raw))
+  } catch {
+    throw Error('请检查 NOTA_USERS 的 JSON 格式、账号名和密码长度（10 到 500 位）')
+  }
+  if (Object.keys(users).some((name) => Object.hasOwn(demoUsers, name)))
+    throw Error('体验账号名已保留，请另选名称以隔离私人数据')
   if (!Object.keys(users).length) throw Error('请配置登录账号')
   return users
 }
@@ -27,13 +50,30 @@ const submit = z
   .strict()
 const empty = z.object({}).strict()
 const cookieName = 'nota_sid'
-function token(req: FastifyRequest) {
-  return digest(req.headers.cookie?.match(/(?:^|;\s*)nota_sid=([a-f0-9]{64})(?:;|$)/)?.[1] ?? '')
-}
-export function createAPI(pool: Pool, engine: Engine, users: Record<string, string>, web = true) {
+export function createAPI(
+  pool: Pool,
+  engine: Engine,
+  users: Record<string, string>,
+  web = true,
+  options: { mobileOrigin?: string; voice?: VoiceEngine; publicUrl?: string } = {},
+) {
   const app = fastify({ bodyLimit: 450000 })
   const demo = users === demoUsers
-  const auth = async (req: FastifyRequest): Promise<string> => {
+  const { mobileOrigin } = options
+  if (
+    mobileOrigin &&
+    (demo ||
+      web ||
+      !mobileOrigin.startsWith('https://') ||
+      new URL(mobileOrigin).origin !== mobileOrigin)
+  )
+    throw Error('手机代理需独立账号和 HTTPS 源地址，不带路径或末尾斜线')
+  const loginLimit = throttle(20)
+  const keys = credentials(users)
+  const token = keys.session
+  const browser = async (req: FastifyRequest): Promise<string> => {
+    if (mobileOrigin || req.headers.authorization !== undefined)
+      throw new HttpError(403, '仅限电脑登录账号')
     const row = (
       await pool.query(
         'SELECT owner FROM nota_sessions WHERE token_hash=$1 AND expires>clock_timestamp()',
@@ -41,14 +81,29 @@ export function createAPI(pool: Pool, engine: Engine, users: Record<string, stri
       )
     ).rows[0]
     if (!row || !Object.hasOwn(users, row.owner)) throw new HttpError(401, '请先登录')
-    const expected = req.headers['x-nota-account']
-    if (expected && expected !== encodeURIComponent(row.owner))
-      throw new HttpError(409, '登录账号已切换，请刷新后核对账号')
-    return row.owner
+    return checkOwner(req, row.owner)
   }
   app.addHook('onRequest', async (req, reply) => {
     const { host, origin } = req.headers
-    if (
+    if (req.routeOptions.url === '/api/session' && req.headers.authorization !== undefined)
+      throw new HttpError(403, '请从电脑管理登录状态')
+    if (mobileOrigin) {
+      // The TLS proxy only forwards native API calls to a separate loopback port.
+      const route = req.routeOptions.url ?? ''
+      if (
+        'https://' + host !== mobileOrigin ||
+        origin ||
+        req.headers.cookie ||
+        !(
+          route === '/api/pair' ||
+          route === '/api/device' ||
+          route === '/api/state' ||
+          route.startsWith('/api/examples/') ||
+          route.startsWith('/api/nota/')
+        )
+      )
+        throw new HttpError(403, '仅限手机接口')
+    } else if (
       !host ||
       !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) ||
       (origin && origin !== 'http://' + host) ||
@@ -58,6 +113,8 @@ export function createAPI(pool: Pool, engine: Engine, users: Record<string, stri
     }
     if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store')
     reply.header('X-Content-Type-Options', 'nosniff')
+    reply.header('X-Frame-Options', 'DENY')
+    reply.header('Referrer-Policy', 'no-referrer')
   })
   app.setErrorHandler((error, req, reply) => {
     if (error instanceof HttpError) return reply.code(error.status).send({ error: error.message })
@@ -69,10 +126,23 @@ export function createAPI(pool: Pool, engine: Engine, users: Record<string, stri
     req.log.error('API 处理失败')
     return reply.code(500).send({ error: '服务暂时不可用，请按原请求重试' })
   })
+  const auth = registerDevices(
+    app,
+    pool,
+    engine,
+    browser,
+    keys,
+    mobileOrigin,
+    demo ? [] : Object.keys(demoUsers),
+  )
+  if (!mobileOrigin) registerVoice(app, pool, browser, demo ? undefined : options.voice)
   app.get('/api/config', async (req) => ({
+    mobileUrl: options.publicUrl,
     demo: demo ? Object.keys(users) : [],
     model: engine.name,
     asr: !!engine.asr,
+    localAsr: !!engine.localAsr,
+    processing: processing(engine),
     signedIn:
       (
         await pool.query(
@@ -94,6 +164,7 @@ export function createAPI(pool: Pool, engine: Engine, users: Record<string, stri
     }
   })
   app.post('/api/session', async (req, reply) => {
+    if (!demo) loginLimit()
     const { id, password } = login.parse(req.body)
     const correct =
       Object.hasOwn(users, id) &&
@@ -103,7 +174,10 @@ export function createAPI(pool: Pool, engine: Engine, users: Record<string, stri
     const session = randomBytes(32).toString('hex')
     await pool.query('INSERT INTO nota_accounts(id) VALUES($1) ON CONFLICT DO NOTHING', [id])
     await pool.query('DELETE FROM nota_sessions WHERE token_hash=$1 OR expires<=now()', [token(req)])
-    await pool.query('INSERT INTO nota_sessions(token_hash,owner) VALUES($1,$2)', [digest(session), id])
+    await pool.query('INSERT INTO nota_sessions(token_hash,owner) VALUES($1,$2)', [
+      keys.hash('cookie', session),
+      id,
+    ])
     reply.header(
       'Set-Cookie',
       cookieName + '=' + session + '; HttpOnly; SameSite=Strict; Path=/api; Max-Age=604800',
@@ -116,14 +190,41 @@ export function createAPI(pool: Pool, engine: Engine, users: Record<string, stri
     return { ok: true }
   })
   app.get('/api/state', async (req) => state(pool, await auth(req)))
+  const previewLimit = throttle(15)
+  let previewing = false
+  app.post('/api/nota/preview', async (req) => {
+    await auth(req, true)
+    if (!engine.localAsr || !engine.asr) throw new HttpError(403, '仅开启本机转写时可预览')
+    previewLimit()
+    if (previewing) throw new HttpError(429, '正在转写，请稍后再试')
+    const { wav } = z
+      .object({ wav: z.string().min(1).max(430000) })
+      .strict()
+      .parse(req.body)
+    const audio = Buffer.from(wav, 'base64')
+    if (!validWav(audio)) throw new HttpError(400, '需要 10 秒以内的单声道 16 kHz PCM16 WAV')
+    previewing = true
+    try {
+      return { text: await engine.asr(audio) }
+    } catch (e) {
+      if (e instanceof ServiceError) throw new HttpError(422, e.message)
+      throw e
+    } finally {
+      previewing = false
+    }
+  })
   app.post('/api/nota/runs', async (req, reply) => {
-    const owner = await auth(req)
-    const key = z.string().uuid().parse(req.headers['idempotency-key'])
     const { text, wav } = submit.parse(req.body)
+    // Text-only runs are trusted immediately. Hardware always requires a recording and review.
+    const owner = await auth(req, !!wav)
+    const key = z.string().uuid().parse(req.headers['idempotency-key'])
     const audio = wav === undefined ? undefined : Buffer.from(wav, 'base64')
     if (audio && !validWav(audio)) throw new HttpError(400, '需要 10 秒以内的单声道 16 kHz PCM16 WAV')
     if (!text && (!audio || !engine.asr)) throw new HttpError(400, '请输入原话或配置转写服务')
-    const result = await admit(pool, owner, key, text, audio)
+    const mode = processing(engine)
+    if (req.headers['x-nota-mode'] && req.headers['x-nota-mode'] !== mode)
+      throw new HttpError(409, '处理模式已更改，请刷新或重连后重新核对')
+    const result = await admit(pool, owner, key, text, audio, mode)
     return reply.code(['queued', 'running'].includes(result.state) ? 202 : 200).send(result)
   })
   app.get('/api/nota/runs/:id', async (req) =>
@@ -135,7 +236,31 @@ export function createAPI(pool: Pool, engine: Engine, users: Record<string, stri
       params.parse(req.params).id,
     ])
     if (!rows[0]?.audio) throw new HttpError(404, '找不到录音')
-    return reply.type('audio/wav').send(rows[0].audio)
+    const audio: Buffer = rows[0].audio
+    reply.header('Accept-Ranges', 'bytes').type('audio/wav')
+    if (!req.headers.range) return reply.send(audio)
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range)
+    const from = Number(range?.[1])
+    const to = Math.min(Number(range?.[2] || audio.length - 1), audio.length - 1)
+    if (!range || from > to)
+      return reply
+        .code(416)
+        .header('Content-Range', 'bytes */' + audio.length)
+        .send()
+    return reply
+      .code(206)
+      .header('Content-Range', 'bytes ' + from + '-' + to + '/' + audio.length)
+      .send(audio.subarray(from, to + 1))
+  })
+  app.delete('/api/nota/runs/:id/audio', async (req) => {
+    const owner = await browser(req)
+    const { id } = params.parse(req.params)
+    const result = await pool.query(
+      "UPDATE nota_runs SET audio=NULL WHERE owner=$1 AND id=$2 AND (state='failed' OR (state='ready' AND verified))",
+      [owner, id],
+    )
+    if (!result.rowCount) throw new HttpError(409, '找不到记录或尚未核对原话')
+    return { ok: true }
   })
   for (const action of ['verify', 'confirm', 'cancel'] as const) {
     app.post('/api/nota/runs/:id/' + action, async (req) => {

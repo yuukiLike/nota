@@ -478,3 +478,89 @@ footer.row {
     padding: 2px;
   }
 }
+
+.setup-link {
+  margin-right: auto;
+  color: var(--green);
+  font-weight: 550;
+}
+.setup h3 + p {
+  margin-top: 6px;
+}
+.setup-part {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  gap: 10px;
+}
+.setup-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.setup-choices button {
+  min-height: 78px;
+  border: 1px solid var(--line);
+}
+.setup-choices button > svg:first-child {
+  height: 23px;
+  width: 23px;
+}
+.setup-choices button > svg:last-child {
+  margin-left: auto;
+}
+.setup summary {
+  cursor: pointer;
+  font-weight: 550;
+  color: var(--green);
+}
+.setup ol {
+  padding-left: 20px;
+  margin: 8px 0 0;
+  line-height: 1.75;
+}
+.setup li + li {
+  margin-top: 5px;
+}
+.setup code {
+  font-size: 12px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.setup input[type='checkbox'] {
+  flex-shrink: 0;
+}
+.setup strong {
+  overflow-wrap: anywhere;
+}
+.setup .unplug {
+  align-self: flex-start;
+  flex: none;
+  white-space: nowrap;
+}
+.pin-box {
+  padding: 10px 16px 16px;
+  background: #f3f8f5;
+  border-radius: 12px;
+  gap: 5px;
+}
+.pair-code {
+  color: var(--green);
+  font:
+    600 clamp(18px, 5vw, 26px) ui-monospace,
+    monospace;
+  letter-spacing: 0.06em;
+  user-select: all;
+}
+@media (max-width: 470px) {
+  .setup-choices {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .setup-choices button {
+    min-height: 56px;
+  }
+  .setup-part .unplug {
+    padding-left: 0;
+    padding-right: 0;
+  }
+}

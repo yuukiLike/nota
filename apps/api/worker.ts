@@ -1,12 +1,27 @@
 import type { Pool } from 'pg'
-import { InvalidOutput, ServiceError, runAgent, transcribe, type Model, type Result } from '@nota/agent'
+import { InvalidOutput, ServiceError, runAgent, type Model, type Result } from '@nota/agent'
 
-export type Engine = { model: Model; system: string; name: string; asr?: typeof transcribe }
+export type Engine = {
+  model: Model
+  system: string
+  name: string
+  live?: boolean
+  localAsr?: boolean
+  asr?: (audio: Uint8Array) => Promise<string>
+}
+export function processing(engine: Engine) {
+  return (
+    (engine.live ? 'live' : 'offline') +
+    '/' +
+    (!engine.asr ? 'manual' : engine.localAsr ? 'local' : 'service')
+  )
+}
 export type Job = {
   id: string
   owner: string
   input: string
   generation: number
+  processing: string
   serial: string
   audio: Buffer | null
 }
@@ -21,7 +36,7 @@ export async function claim(pool: Pool): Promise<Job | undefined> {
         "(state='running' AND generation<2 AND lease_until<=clock_timestamp()) " +
         'ORDER BY serial LIMIT 1 FOR UPDATE SKIP LOCKED) ' +
         "UPDATE nota_runs r SET state='running',generation=generation+1,lease_until=clock_timestamp()+interval '120 seconds' " +
-        'FROM next WHERE r.id=next.id RETURNING r.id,r.owner,r.input,r.audio,r.generation,r.serial',
+        'FROM next WHERE r.id=next.id RETURNING r.id,r.owner,r.input,r.audio,r.generation,r.serial,r.processing',
     )
   ).rows[0]
 }
@@ -48,6 +63,9 @@ export async function step(pool: Pool, engine: Engine) {
   if (!job) return false
   let result: Result
   try {
+    // Never send a queued local recording to a newly configured cloud provider after a restart.
+    if (job.processing !== processing(engine))
+      throw new ServiceError('处理模式已更改，请核对配置后重新提交')
     if (!job.input && job.audio) {
       if (!engine.asr) throw new ServiceError('未配置语音转写')
       job.input = await engine.asr(job.audio)

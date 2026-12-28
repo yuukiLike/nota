@@ -1,14 +1,29 @@
 import { z } from 'zod'
 import { InvalidOutput, ServiceError, tools, type Model } from './index.ts'
 
+const miniMax = { cn: 'https://api.minimax.cn/v1', global: 'https://api.minimax.io/v1' }
+
 // Endpoints and credentials are controlled exclusively by the server environment.
-export function provider(profile: 'A' | 'B' | 'ASR') {
+export function provider(profile: 'A' | 'B' | 'ASR', settings = process.env) {
   const env = (key: string) =>
-    process.env['NOTA_' + profile + '_' + key] ||
-    (profile === 'B' ? process.env['NOTA_A_' + key] : undefined)
-  const base = env('URL')?.replace(/\/+$/, '')
+    settings['NOTA_' + profile + '_' + key]?.trim() ||
+    (profile === 'B' ? settings['NOTA_A_' + key]?.trim() : undefined)
+  const urlSetting = env('URL')
+  const miniMaxKey = settings.NOTA_MINIMAX_KEY?.trim()
+  // Never fall back to a MiniMax credential for custom endpoints, even for profile B or ASR.
+  if (profile !== 'ASR' && !urlSetting && miniMaxKey) {
+    const region = settings.NOTA_MINIMAX_REGION?.trim() || 'cn'
+    if (region !== 'cn' && region !== 'global')
+      throw new ServiceError('NOTA_MINIMAX_REGION 仅支持 cn 或 global')
+    return {
+      base: miniMax[region],
+      model: env('MODEL') || settings.NOTA_MINIMAX_MODEL?.trim() || 'MiniMax-M4',
+      key: miniMaxKey,
+    }
+  }
+  const base = urlSetting?.replace(/\/+$/, '')
   const model = env('MODEL')
-  const key = profile === 'B' && process.env.NOTA_B_URL ? process.env.NOTA_B_KEY : env('KEY')
+  const key = profile === 'B' && settings.NOTA_B_URL?.trim() ? settings.NOTA_B_KEY?.trim() : env('KEY')
   if (!base || !model) throw new ServiceError('配置不完整 · ' + profile)
   let url: URL
   try {
@@ -56,8 +71,10 @@ const reply = z.object({
   choices: z
     .array(
       z.object({
+        finish_reason: z.string().nullish(),
         message: z.object({
           content: z.string().max(8000).nullish(),
+          reasoning_content: z.string().max(64000).nullish(),
           tool_calls: z
             .array(
               z.object({
@@ -66,7 +83,8 @@ const reply = z.object({
                 function: z.object({ name: z.string(), arguments: z.string().max(8000) }),
               }),
             )
-            .optional(),
+            .nullish()
+            .transform((calls) => calls ?? undefined),
         }),
       }),
     )
@@ -74,23 +92,26 @@ const reply = z.object({
   usage: z.object({ total_tokens: z.number().nonnegative() }).nullish(),
 })
 export function chatModel(config: Config): Model {
+  const isMiniMax = Object.values(miniMax).includes(config.base)
+  const options = isMiniMax
+    ? {
+        max_completion_tokens: 4096,
+        reasoning_effort: 'low',
+        ...(config.model === 'MiniMax-M4' ? { parallel_tool_calls: false } : {}),
+      }
+    : { temperature: 0, max_tokens: 512 }
   return async (messages) => {
-    const parsed = reply.safeParse(
-      await send(
-        config,
-        '/chat/completions',
-        JSON.stringify({
-          messages,
-          tools,
-          model: config.model,
-          temperature: 0,
-          tool_choice: 'auto',
-          max_tokens: 512,
-        }),
-      ),
+    const raw = await send(
+      config,
+      '/chat/completions',
+      JSON.stringify({ messages, tools, model: config.model, tool_choice: 'auto', ...options }),
     )
+    if (raw?.error || raw?.base_resp?.status_code) throw new ServiceError('模型服务拒绝了请求')
+    const parsed = reply.safeParse(raw)
     if (!parsed.success) throw new InvalidOutput('模型响应结构无效')
-    return { message: parsed.data.choices[0].message, tokens: parsed.data.usage?.total_tokens }
+    const { message, finish_reason } = parsed.data.choices[0]
+    if (finish_reason === 'length') throw new InvalidOutput('模型达到输出上限，结果不完整')
+    return { message, tokens: parsed.data.usage?.total_tokens }
   }
 }
 

@@ -1,0 +1,143 @@
+export { wavHeader } from './wav.ts'
+// No Node imports at runtime. This module also ships in the Expo bundle.
+import type { Result } from '../agent/types.ts'
+
+export type Run = {
+  id: string
+  input: string
+  created: string
+  state: 'queued' | 'running' | 'ready' | 'failed'
+  result?: Result | null
+  failure?: string | null
+  verified: boolean
+  audio: boolean
+  proposal?: 'pending' | 'confirmed' | 'cancelled' | 'expired' | null
+  expires?: string | null
+}
+export type Todo = { id: string; created: string; title: string; done: boolean; run: string }
+export type State = { owner: string; used: number; runs: Run[]; todos: Todo[] }
+export type Connection = { url: string; token: string; owner: string }
+export type Board = { board: 'atoms3' | 'atoms3r'; id: string; version: string }
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status = 0,
+  ) {
+    super(message)
+  }
+}
+
+export function serverUrl(input: string) {
+  const raw = input.trim()
+  if (!/^https?:\/\/[^/?#@\\\s]+\/?$/i.test(raw)) throw new ApiError('请填写完整的服务器地址，不带路径')
+  const url = new URL(raw)
+  if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+    throw new ApiError('远程连接请用 HTTPS，本机可用 http://127.0.0.1:3000')
+  return url.origin
+}
+
+async function send<T>(base: string, path: string, options: RequestInit = {}): Promise<T> {
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), 15000)
+  try {
+    const response = await fetch(base + '/api/' + path, {
+      ...options,
+      credentials: 'omit',
+      redirect: 'error',
+      signal: abort.signal,
+    })
+    const data = await response.json()
+    if (!response.ok) throw new ApiError(data.error || '请求失败', response.status)
+    return data
+  } catch (e) {
+    if (e instanceof ApiError) throw e
+    throw new ApiError('无法连接 Nota，请检查服务地址和网络')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function exchange(input: string, code: string, metadata: object) {
+  const url = serverUrl(input)
+  const pin = code.replace(/[\s-]/g, '').toUpperCase()
+  if (!/^[0-9A-F]{12}$/.test(pin)) throw new ApiError('请输入 12 位配对码')
+  const { token, owner } = await send<Connection>(url, 'pair', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: pin, ...metadata }),
+  })
+  if (!/^[a-f0-9]{64}$/.test(token) || !owner) throw new ApiError('配对响应无效')
+  return { url, token, owner }
+}
+
+export const pair = (url: string, code: string, label: string) =>
+  exchange(url, code, { kind: 'mobile', label })
+export const pairBoard = (url: string, code: string, info: Board) =>
+  exchange(url, code, { kind: 'atom', ...info })
+
+export class NotaClient {
+  private base: string
+  private headers: Record<string, string>
+  constructor(connection: Connection) {
+    this.base = serverUrl(connection.url)
+    this.headers = {
+      Authorization: 'Bearer ' + connection.token,
+      'X-Nota-Account': encodeURIComponent(connection.owner),
+    }
+  }
+  private call<T>(path: string, body?: object, method = body ? 'POST' : 'GET', key?: string) {
+    return send<T>(this.base, path, {
+      method,
+      headers: {
+        ...this.headers,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(key ? { 'Idempotency-Key': key } : {}),
+      },
+      body: JSON.stringify(body),
+    })
+  }
+  state() {
+    return this.call<State>('state')
+  }
+  example(name: 'remember' | 'direct') {
+    return this.call<{ text: string; wav: string }>('examples/' + name)
+  }
+  audio(id: string) {
+    return {
+      uri: this.base + '/api/nota/runs/' + encodeURIComponent(id) + '/audio',
+      headers: { ...this.headers },
+    }
+  }
+  async preview(wav: string) {
+    return (await this.call<{ text: string }>('nota/preview', { wav })).text
+  }
+  submit(input: { text?: string; wav?: string }, key: string) {
+    return this.call<{ id: string; state: Run['state']; replay: boolean }>(
+      'nota/runs',
+      input,
+      'POST',
+      key,
+    )
+  }
+  async decide(id: string, action: 'verify' | 'confirm' | 'cancel') {
+    await this.call('nota/runs/' + encodeURIComponent(id) + '/' + action, {})
+  }
+  async toggle(id: string, done: boolean) {
+    await this.call('nota/todos/' + encodeURIComponent(id), { done }, 'PATCH')
+  }
+  async disconnect() {
+    await this.call('device', undefined, 'DELETE')
+  }
+  async device() {
+    const current = await this.call<{
+      owner: string
+      asr: boolean
+      localAsr: boolean
+      processing: string
+      model: string
+      kind: 'atom' | 'mobile'
+    }>('device')
+    this.headers['X-Nota-Mode'] = current.processing
+    return current
+  }
+}
