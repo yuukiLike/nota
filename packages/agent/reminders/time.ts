@@ -2,7 +2,7 @@ import { zh } from 'chrono-node'
 
 const duration = '(?:[0-9零〇一二两三四五六七八九十半几]+个?|个)(?:天|工作日|周|月|年|小时|分钟|钟头)'
 const offset = new RegExp(`(?:过|隔|再等|还有|前|后)${duration}|${duration}[以之]?[前后]`)
-const day = /[今明后][天日]|[今明](?=[早晚])/g
+const day = /[今明后]\s*[天日]|[今明](?=[早晚])/g
 const digits = '[0-9零〇一二两三四五六七八九十]+'
 const clock = new RegExp(
   String.raw`(?:${day.source})?\s*(?:(凌晨|早上|上午|中午|下午|晚上|早|晚)\s*)?(${digits})\s*(?::\s*\d{2}|[点时](?:\s*(?:半|整|${digits})(?:\s*分)?)?)`,
@@ -23,6 +23,7 @@ export function parseReminder(input: string, now: Date) {
   const [dayText, extraDay] = text.match(day) ?? []
   const [match, extraClock] = text.matchAll(clock)
   if (!match || extraClock || extraDay) return
+  if (/(?:不是|并非|别在|不要在)\s*$/.test(text.slice(0, match.index))) return
   const [, period, hourText] = match
   const end = match.index + match[0].length
   if (/^\s*[:\d秒点时]/.test(text.slice(end))) return

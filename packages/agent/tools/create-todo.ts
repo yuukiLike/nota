@@ -21,7 +21,7 @@ export function createTodo(context: ToolContext) {
     ...todoSchema,
     execute: async (args) => {
       context.path?.push('create_todo')
-      if (refusesAction(context.input)) return { question: '已保留原话，没有创建待办。' }
+      if (refusesAction(context.input, 'todo')) return { question: '已保留原话，没有创建待办。' }
       const draft = proposal(args, context)
       context.events.push({ tool: 'create_todo', ...draft })
       return draft

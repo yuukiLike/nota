@@ -1,6 +1,6 @@
 import type { Model, Note } from '../types.ts'
 import { findTime } from '../reminders/time.ts'
-import { refusesAction } from '../intent.ts'
+import { refusesAction, todoSubject } from '../intent.ts'
 
 // Separate line items and loss counts are not revisions of one order.
 function counts(text: string, legacy: boolean) {
@@ -49,10 +49,9 @@ export function localModel(legacy = false): Model {
   return async (messages) => {
     const input = messages.find((m) => m.role === 'user')!.content!
     const previous = messages.at(-1)!
-    const denied = refusesAction(input)
     const wantsTodo =
-      !denied &&
-      /待办|帮我(?:添加|建|创建|安排)|(?:需要|得|记得)(?:先)?(?:买|订|联系|准备|取|送)/.test(input)
+      /待办|帮我(?:添加|建|创建|安排)|(?:需要|得|记得)(?:先)?(?:买|订|联系|准备|取|送)/.test(input) &&
+      !refusesAction(input, 'todo')
     const wantsHistory =
       /查|搜索|最后.*(?:定|几)|几套|之前|多少|历史|找找|上次|哪天/.test(input) && !/只记/.test(input)
     if (previous.role === 'tool') {
@@ -76,8 +75,8 @@ export function localModel(legacy = false): Model {
     }
     if (wantsHistory) return call('search_notes', { query: project(input).slice(0, 80) })
     if (
-      !denied &&
       !input.includes('待办') &&
+      !refusesAction(input, 'reminder') &&
       (/提醒|通知我/.test(input) || (/开会|会议/.test(input) && /点|时|[:：]/.test(input)))
     ) {
       const time = findTime(input)
@@ -91,10 +90,9 @@ export function localModel(legacy = false): Model {
       return call('set_reminder', { title, time, source_ids: [] })
     }
     if (wantsTodo) {
-      const title = input
-        .replace(/^(?:请|帮我|创建|建|添加|一条|一个|提醒我)+/, '')
-        .replace(/(?:的?待办)?[。！!]?$/, '')
-      return call('create_todo', { title: title || input, source_ids: [] })
+      const title = todoSubject(input)
+      if (!title) return answer('请补充待办的具体内容。')
+      return call('create_todo', { title, source_ids: [] })
     }
     const { revised, amounts } = counts(input, legacy)
     if (revised) return answer(input.split(/先|[0-9]/)[0].trim() + '最终为 ' + amounts[0] + '。')
