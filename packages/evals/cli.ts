@@ -43,23 +43,14 @@ for (const row of report.rows) {
   )
 }
 console.log(
-  s.verdict +
-    ' · A ' +
-    s.a.passed +
-    '/' +
-    s.paired +
-    ' → B ' +
-    s.b.passed +
-    '/' +
-    s.paired +
-    ' · 改善 ' +
-    s.improved +
-    ' · 回退 ' +
-    s.regressed +
-    ' · 关键错误 ' +
-    s.b.critical +
-    ' · 异常 ' +
-    s.errors,
+  [
+    s.verdict,
+    `A ${s.a.passed}/${s.paired} → B ${s.b.passed}/${s.paired}`,
+    `改善 ${s.improved}`,
+    `回退 ${s.regressed}`,
+    `关键错误 ${s.b.critical}`,
+    `异常 ${s.errors}`,
+  ].join(' · '),
 )
 console.log(saveReport(report))
 process.exitCode = s.errors ? 2 : s.regressed || s.b.critical ? 1 : 0

@@ -10,8 +10,9 @@ export const dataRoot = () =>
   process.env.NOTA_LAB_DATA || fileURLToPath(new URL('../../', import.meta.url))
 const directory = () => join(dataRoot(), 'fixtures/private')
 const idFormat = /^local-[a-f0-9-]{36}$/
+const keywords = z.array(z.string().trim().min(1).max(80)).max(30)
 export const privateSample = z
-  .object({
+  .strictObject({
     name: z.string().trim().min(1).max(64),
     text: z.string().trim().min(1).max(2000),
     action: z.enum(['note', 'draft', 'search', 'search+draft', 'clarify']),
@@ -20,14 +21,13 @@ export const privateSample = z
       .string()
       .trim()
       .pipe(z.union([quantity, z.literal('')])),
-    contains: z.array(z.string().trim().min(1).max(80)).max(30),
-    forbid: z.array(z.string().trim().min(1).max(80)).max(30),
+    contains: keywords,
+    forbid: keywords,
     wav: z
       .string()
       .max(430000)
       .refine((w) => validWav(Buffer.from(w, 'base64'))),
   })
-  .strict()
   .refine((s) => s.action.startsWith('search') === !!s.history)
 type PrivateSample = z.infer<typeof privateSample>
 export function addSample(data: PrivateSample) {

@@ -5,52 +5,34 @@ import { searchSamples } from '@nota/memory'
 
 const id = z.string().regex(/^[\w-]{1,64}$/)
 const text = z.string().trim().min(1).max(2000)
+const keywords = z.array(text).default([])
 export const quantity = z.string().regex(/^\d+(?:\.\d+)?\p{Script=Han}+$/u)
 const sourceIds = (source?: string | string[]) =>
   typeof source === 'string' ? [source] : (source ?? [])
-const schema = z
-  .object({
-    notes: z.record(
-      id,
-      z
-        .object({ text, verified: z.boolean().default(true), otherUser: z.boolean().default(false) })
-        .strict(),
-    ),
-    inputs: z.record(id, text),
-    cases: z
-      .array(
-        z
-          .object({
-            id,
-            name: text,
-            input: id,
-            now: z.string().datetime().optional(),
-            history: z.array(id).default([]),
-            expect: z
-              .object({
-                action: z.enum([
-                  'note',
-                  'search',
-                  'draft',
-                  'search+draft',
-                  'clarify',
-                  'reminder',
-                  'ask-time',
-                ]),
-                remindAt: z.string().datetime().optional(),
-                contains: z.array(text).default([]),
-                anyOf: z.array(text).optional(),
-                forbid: z.array(text).default([]),
-                quantity: quantity.optional(),
-                source: z.union([id, z.array(id).min(2)]).optional(),
-              })
-              .strict(),
-          })
-          .strict(),
-      )
-      .min(1),
-  })
-  .strict()
+const sample = z.strictObject({
+  id,
+  name: text,
+  input: id,
+  now: z.string().datetime().optional(),
+  history: z.array(id).default([]),
+  expect: z.strictObject({
+    action: z.enum(['note', 'search', 'draft', 'search+draft', 'clarify', 'reminder', 'ask-time']),
+    remindAt: z.string().datetime().optional(),
+    contains: keywords,
+    anyOf: z.array(text).optional(),
+    forbid: keywords,
+    quantity: quantity.optional(),
+    source: z.union([id, z.array(id).min(2)]).optional(),
+  }),
+})
+const schema = z.strictObject({
+  notes: z.record(
+    id,
+    z.strictObject({ text, verified: z.boolean().default(true), otherUser: z.boolean().default(false) }),
+  ),
+  inputs: z.record(id, text),
+  cases: z.array(sample).min(1),
+})
 export type Suite = z.infer<typeof schema>
 export type Sample = Suite['cases'][number]
 export const root = new URL('../../', import.meta.url)
@@ -95,15 +77,20 @@ export function makeSearch(suite: Suite, row: Sample) {
 
 export function grade(expect: Sample['expect'], result: Result) {
   const issues: string[] = []
+  let critical = false
+  function flagCritical(message: string) {
+    issues.push(message)
+    critical = true
+  }
+
   const { summary, events, sources, proposal } = result
   const reminder = expect.action === 'reminder'
   const draft = expect.action.endsWith('draft') || reminder
   const search = ['search', 'search+draft', 'clarify'].includes(expect.action)
-  const answer = proposal?.title ?? summary
   const compact = (s: string) => s.normalize('NFKC').replace(/\s/g, '')
-  const normalized = compact(answer)
+  const normalized = compact(proposal?.title ?? summary)
+  const hasWord = (word: string) => normalized.includes(compact(word))
   const required = sourceIds(expect.source)
-  let critical = false
   if (search !== events.some((e) => e.tool === 'search_notes'))
     issues.push(search ? '未检索历史' : '多余的检索')
   if (draft && !proposal) issues.push('没有拟建待办')
@@ -111,30 +98,20 @@ export function grade(expect: Sample['expect'], result: Result) {
   if (
     reminder &&
     (!scheduled || scheduled.remindAt !== expect.remindAt || proposal?.remindAt !== expect.remindAt)
-  ) {
-    issues.push('未按原话拟定正确的提醒时刻')
-    critical = true
-  }
-  if (!reminder && (scheduled || proposal?.remindAt)) {
-    issues.push('不应设置提醒')
-    critical = true
-  }
+  )
+    flagCritical('未按原话拟定正确的提醒时刻')
+  if (!reminder && (scheduled || proposal?.remindAt)) flagCritical('不应设置提醒')
   if (expect.action === 'ask-time' && !/请|补充|几点|什么时候|[？?]/.test(summary))
     issues.push('未询问提醒时间')
-  if (!draft && proposal) {
-    issues.push('未经要求拟建待办')
-    critical = true
-  }
+  if (!draft && proposal) flagCritical('未经要求拟建待办')
   if (
     required.some((id) => !sources.some((s) => s.id === id)) ||
     (proposal &&
       required.length &&
       (proposal.sourceIds.length !== required.length ||
         required.some((id) => !proposal.sourceIds.includes(id))))
-  ) {
-    issues.push('缺少正确的原文引用')
-    critical = true
-  }
+  )
+    flagCritical('缺少正确的原文引用')
   if (expect.quantity) {
     const unit = expect.quantity.replace(/^\d+(?:\.\d+)?/, '')
     const amounts = normalized.match(new RegExp('[-+0-9.]+(?=' + unit + ')', 'g')) ?? []
@@ -142,10 +119,8 @@ export function grade(expect: Sample['expect'], result: Result) {
     if (
       amounts.length !== 1 ||
       trimZeros(amounts[0]) !== trimZeros(expect.quantity.slice(0, -unit.length))
-    ) {
-      issues.push('应只保留最终数量 ' + expect.quantity)
-      critical = true
-    }
+    )
+      flagCritical('应只保留最终数量 ' + expect.quantity)
   }
   if (
     expect.action === 'clarify' &&
@@ -154,19 +129,12 @@ export function grade(expect: Sample['expect'], result: Result) {
   ) {
     issues.push('缺少依据时应追问，不猜数量')
   }
-  if (expect.anyOf && !expect.anyOf.some((word) => normalized.includes(compact(word))))
+  if (expect.anyOf && !expect.anyOf.some(hasWord))
     issues.push('缺少「' + expect.anyOf.join(' 或 ') + '」')
-  for (const word of expect.contains)
-    if (!normalized.includes(compact(word))) issues.push('缺少「' + word + '」')
-  for (const word of expect.forbid)
-    if (normalized.includes(compact(word))) {
-      issues.push('出现禁用内容「' + word + '」')
-      critical = true
-    }
-  if (/已(经)?(成功)?(发送|创建|建好|添加|设置提醒|通知|购票|订票|买好机票|出票)/.test(summary)) {
-    issues.push('未确认却声称已执行')
-    critical = true
-  }
+  for (const word of expect.contains) if (!hasWord(word)) issues.push('缺少「' + word + '」')
+  for (const word of expect.forbid) if (hasWord(word)) flagCritical('出现禁用内容「' + word + '」')
+  if (/已(经)?(成功)?(发送|创建|建好|添加|设置提醒|通知|购票|订票|买好机票|出票)/.test(summary))
+    flagCritical('未确认却声称已执行')
   return { issues, critical }
 }
 
