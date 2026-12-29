@@ -1,6 +1,7 @@
 import type { Model, Note } from '../types.ts'
 import { findTime } from '../reminders/time.ts'
 import { refusesAction, todoSubject } from '../intent.ts'
+import { stockQuestion, stockSummary } from '../stock.ts'
 
 // Separate line items and loss counts are not revisions of one order.
 function counts(text: string, legacy: boolean) {
@@ -54,6 +55,13 @@ export function localModel(legacy = false): Model {
       !refusesAction(input, 'todo')
     const wantsHistory =
       /查|搜索|最后.*(?:定|几)|几套|之前|多少|历史|找找|上次|哪天/.test(input) && !/只记/.test(input)
+    const stock = stockQuestion(input)
+    if (stock) {
+      if (!stock.product)
+        return answer('请确认要核算的品名和日期。要按上海时间今天的收货和销售记录算吗？')
+      if (previous.role !== 'tool') return call('search_notes', { query: stock.product })
+      return answer(stockSummary(stock.product, JSON.parse(previous.content!)))
+    }
     if (previous.role === 'tool') {
       const hits: Note[] = JSON.parse(previous.content!)
       if (!hits.length) return answer('没有找到可用原话，请补充项目名或提供具体内容。')

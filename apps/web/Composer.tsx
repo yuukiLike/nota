@@ -12,7 +12,7 @@ type Props = {
   localAsr: boolean
   processing: string
   used: number
-  onSent: () => Promise<void>
+  onSent: () => void
   draft: string
   setDraft: (v: string) => void
 }
@@ -126,7 +126,7 @@ export default function Composer({
       setOriginal(undefined)
       setWav(undefined)
       setDraft('')
-      await onSent()
+      onSent()
     } catch (e) {
       setError(message(e))
     } finally {
@@ -302,7 +302,7 @@ export default function Composer({
           {error}
         </p>
       )}
-      <div className="quota row" title="Free 每人每天 10 次，上海时间零点恢复">
+      <div className="quota row" title="同一账号的所有设备每天共用 10 次，上海时间零点恢复">
         <button
           type="button"
           className="setup-link"

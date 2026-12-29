@@ -54,9 +54,11 @@ export async function openDatabase() {
 
 export async function migrate(pool: Pool) {
   const schema = readFileSync(new URL('schema.sql', import.meta.url), 'utf8')
+  const events = readFileSync(new URL('events.sql', import.meta.url), 'utf8')
   await transaction(pool, async (client) => {
     await client.query('SELECT pg_advisory_xact_lock(773615335)')
     await client.query(schema)
+    await client.query(events)
   })
 }
 export async function transaction<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>) {

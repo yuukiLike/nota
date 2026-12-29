@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { accounts, demoUsers } from '../apps/api/http.ts'
+import { accounts, checkProxyOrigins, demoUsers } from '../apps/api/http.ts'
+import { bridgeUrl } from '../apps/bridge/server.ts'
 import { localAsr } from '@nota/speech/asr'
 import { localVoice, voiceKey, voiceModel } from '@nota/speech/voice'
 import { listDevices } from '../apps/bridge/serial.ts'
@@ -79,13 +80,14 @@ if (env.NOTA_VOICE === '1') {
     '本地声纹',
     existsSync(voiceModel) && existsSync(voiceKey) ? '已安装 · 默认关闭' : '可选 · pnpm voice:setup',
   )
-if (env.NOTA_MOBILE_ORIGIN) {
-  try {
-    const url = new URL(env.NOTA_MOBILE_ORIGIN)
-    if (url.protocol !== 'https:' || url.origin !== env.NOTA_MOBILE_ORIGIN) throw Error()
-    report('手机入口', '已配置 · 请检查同机 HTTPS 反向代理')
-  } catch {
-    fail('手机入口', 'NOTA_MOBILE_ORIGIN 仅填 HTTPS 源地址，不带路径或末尾斜线')
-  }
-} else report('手机入口', '本机模拟器或 Android USB · pnpm mobile')
+try {
+  checkProxyOrigins(env.NOTA_MOBILE_ORIGIN || undefined, env.NOTA_BRIDGE_ORIGIN || undefined)
+  const proxy = '已配置 · 请检查同机 HTTPS 反向代理'
+  report('手机入口', env.NOTA_MOBILE_ORIGIN ? proxy : '本机模拟器或 Android USB · pnpm mobile')
+  report('远程 ATOM 入口', env.NOTA_BRIDGE_ORIGIN ? proxy : '未启用')
+  bridgeUrl()
+  report('硬件桥接', env.NOTA_BRIDGE_URL ? '连接远程 Nota' : '连接本机 Nota')
+} catch (e) {
+  fail('设备接入', (e as Error).message)
+}
 console.log('运行 pnpm smoke 可做一次隔离测试。')

@@ -14,7 +14,7 @@ import {
   MessagesSquare,
 } from 'lucide-react'
 import { time, request, message } from '@nota/ui'
-import { formatReminderTime, type Run, type State } from '@nota/client'
+import { citationTitle, formatReminderTime, type Run, type State } from '@nota/client'
 import { CompareVoice } from './Devices.tsx'
 import { ReminderTime, reminderHint } from './Reminder.tsx'
 
@@ -74,9 +74,14 @@ export function RunItem({
           <Icon className={loading ? 'spin' : ''} />
         </span>
         <span className="note-text">
-          <small>{time(r.created)}</small>
+          <small>
+            {time(r.created)}
+            {r.source && <> · 来自 {r.source.label}</>}
+          </small>
           <strong>{star && r.input ? r.input : summary}</strong>
-          {star && r.result && !open && <span className="answer-preview">{summary}</span>}
+          {star && r.result && !open && summary !== r.input && (
+            <span className="answer-preview">{summary}</span>
+          )}
           {remindAt && <ReminderTime at={remindAt} />}
         </span>
         <span
@@ -127,7 +132,7 @@ export function RunItem({
           <blockquote key={s.id}>
             <div className="row">
               <BookOpen />
-              引用原话
+              {citationTitle(r, s.id)}
             </div>
             {s.text}
           </blockquote>
@@ -185,11 +190,14 @@ type Props = {
 export function Conversations({ data, voiceOwner, retry, act, update }: Props) {
   const [query, setQuery] = useState('')
   const [filter, select] = useState('all')
+  const [deviceId, setDeviceId] = useState('')
   const [cursors, paginate] = useState<string[]>([])
   const [page, setPage] = useState<Page>()
   const [error, fail] = useState('')
   const [attempt, reload] = useState(0)
   const before = cursors.at(-1)
+  const filtering = !!query || filter !== 'all' || !!deviceId
+  const missingDevice = deviceId && !data.sources.some((s) => (s.id ?? s.kind) === deviceId)
 
   useEffect(() => {
     const abort = new AbortController()
@@ -198,7 +206,7 @@ export function Conversations({ data, voiceOwner, retry, act, update }: Props) {
         try {
           const result = await request<Page>(
             'history/search',
-            { query, filter, before },
+            { query, filter, before, deviceId: deviceId || undefined },
             {
               headers: { 'X-Nota-Account': encodeURIComponent(data.owner) },
               signal: abort.signal,
@@ -218,7 +226,7 @@ export function Conversations({ data, voiceOwner, retry, act, update }: Props) {
       clearTimeout(timer)
       abort.abort()
     }
-  }, [query, filter, data, before, attempt])
+  }, [query, filter, deviceId, data, before, attempt])
 
   function move(next: string[] = []) {
     paginate(next)
@@ -246,6 +254,22 @@ export function Conversations({ data, voiceOwner, retry, act, update }: Props) {
             ),
           )}
         </div>
+        <select
+          aria-label="来源设备"
+          value={deviceId}
+          onChange={(e) => {
+            setDeviceId(e.target.value)
+            move()
+          }}
+        >
+          <option value="">全部设备</option>
+          {missingDevice && <option value={deviceId}>已失效的设备</option>}
+          {data.sources.map((source) => (
+            <option key={source.id ?? source.kind} value={source.id ?? source.kind}>
+              {source.label}
+            </option>
+          ))}
+        </select>
         <label className="row search">
           <Search />
           <input
@@ -261,15 +285,18 @@ export function Conversations({ data, voiceOwner, retry, act, update }: Props) {
           />
         </label>
       </div>
-      {error ? (
+      {error && (
         <div role="alert" className="error row spread">
           {error}
           <button onClick={() => reload((n) => n + 1)}>重试</button>
         </div>
-      ) : !page ? (
-        <p className="empty" role="status">
-          正在查找对话…
-        </p>
+      )}
+      {!page ? (
+        !error && (
+          <p className="empty" role="status">
+            正在查找对话…
+          </p>
+        )
       ) : page.items.length ? (
         <div className="stack">
           {page.items.map((r) => (
@@ -308,13 +335,14 @@ export function Conversations({ data, voiceOwner, retry, act, update }: Props) {
       ) : (
         <div className="paper empty stack">
           <MessagesSquare />
-          <h2>{query || filter !== 'all' ? '没有符合条件的对话' : '还没有对话记录'}</h2>
-          {query || filter !== 'all' ? (
+          <h2>{filtering ? '没有符合条件的对话' : '还没有对话记录'}</h2>
+          {filtering ? (
             <button
               className="secondary"
               onClick={() => {
                 setQuery('')
                 select('all')
+                setDeviceId('')
                 move()
               }}
             >

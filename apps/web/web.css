@@ -237,12 +237,17 @@ nav button span {
   width: 20px;
   flex-shrink: 0;
 }
-.todo span {
+.todo-text {
   flex: 1;
+  min-width: 0;
   font-size: 15px;
   font-weight: 510;
 }
-.todo.complete span {
+.todo-text small:not(.reminder-time) {
+  display: block;
+  margin-top: 3px;
+}
+.todo.complete .todo-text > span {
   color: var(--muted);
   text-decoration: line-through;
 }
@@ -450,6 +455,31 @@ footer.row {
   align-self: flex-start;
   flex: none;
   white-space: nowrap;
+}
+.device + .device {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.device p {
+  margin-top: 3px;
+}
+.device .wrap {
+  margin-top: 7px;
+  gap: 6px;
+}
+.device .soft:first-child {
+  padding-left: 0;
+}
+.device .unplug {
+  margin-left: auto;
+  padding-right: 0;
+}
+.device input {
+  flex: 1 1 110px;
+}
+.device form small {
+  width: 100%;
+  color: #9a3628;
 }
 .pin-box {
   padding: 10px 16px 16px;

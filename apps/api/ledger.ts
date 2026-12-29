@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { selectedAgent } from './profile.ts'
 import { transaction, type Pool, type PoolClient } from '@nota/database'
+import type { Identity } from './devices.ts'
 
 export class HttpError extends Error {
   status: number
@@ -14,12 +15,13 @@ const today = "(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date"
 
 export async function admit(
   pool: Pool,
-  owner: string,
+  source: Identity,
   key: string,
   input: string,
   audio: Buffer | undefined,
   processing: string,
 ) {
+  const { owner } = source
   const fingerprint = digest(JSON.stringify([input, audio?.toString('base64')]))
   return transaction(pool, async (c) => {
     // At READ COMMITTED the statement after this lock sees the previous owner's commit.
@@ -38,22 +40,46 @@ export async function admit(
       'WITH billing AS (SELECT ' +
         today +
         ' AS day) ' +
-        'INSERT INTO nota_runs(owner,request_key,fingerprint,bill_day,slot,input,audio,verified,processing,agent) ' +
-        'SELECT $1,$2,$3,day,n,$4,$5,$6,$7,$8 FROM billing,generate_series(1,10) AS s(n) ' +
+        'INSERT INTO nota_runs(owner,request_key,fingerprint,bill_day,slot,input,audio,verified,processing,agent,device_id,source_kind) ' +
+        'SELECT $1,$2,$3,day,n,$4,$5,$6,$7,$8,$9,$10 FROM billing,generate_series(1,10) AS s(n) ' +
         "WHERE NOT EXISTS (SELECT FROM nota_runs WHERE owner=$1 AND bill_day=day AND slot=n AND state<>'failed') " +
         'ORDER BY n LIMIT 1 RETURNING id,state',
-      [owner, key, fingerprint, input, audio, !audio, processing, selectedAgent(account.rows[0].studio)],
+      [
+        owner,
+        key,
+        fingerprint,
+        input,
+        audio,
+        !audio,
+        processing,
+        selectedAgent(account.rows[0].studio),
+        source.id,
+        source.kind,
+      ],
     )
     if (!result.rowCount) throw new HttpError(429, '今日 10 次已用完，上海时间零点恢复')
     return { ...result.rows[0], replay: false }
   })
 }
-const fields =
-  "id,input,created,state,result,failure,verified,audio IS NOT NULL AS audio,expires,agent->>'name' AS agent_name," +
-  "CASE WHEN proposal='pending' AND expires<=clock_timestamp() THEN 'expired' ELSE proposal END AS proposal"
+const sourceJoin = 'LEFT JOIN nota_device_sources d ON d.id=r.device_id AND d.owner=r.owner'
+const source = `json_build_object('id',r.device_id,'kind',coalesce(r.source_kind,'unknown'),
+  'label',coalesce(d.label,CASE WHEN r.source_kind='web' THEN '网页' ELSE '早期记录' END)) AS source`
+// Resolve cited devices at read time. Renames apply to old answers without
+// changing the stored agent output or sharing device names with the model.
+const citations = `(SELECT json_object_agg(cited.id, device.label)
+  FROM jsonb_array_elements(r.result->'sources') ref
+  JOIN nota_runs cited ON cited.id=(ref->>'id')::uuid AND cited.owner=r.owner
+  JOIN nota_device_sources device ON device.id=cited.device_id AND device.owner=r.owner
+  ) AS citation_labels`
+const fields = `r.id,r.input,r.created,r.state,r.result,r.failure,r.verified,r.audio IS NOT NULL AS audio,
+  r.expires,r.agent->>'name' AS agent_name,${source},${citations},
+  CASE WHEN r.proposal='pending' AND r.expires<=clock_timestamp() THEN 'expired' ELSE r.proposal END AS proposal`
 export async function getRun(pool: Pool, owner: string, id: string) {
   const row = (
-    await pool.query('SELECT ' + fields + ' FROM nota_runs WHERE owner=$1 AND id=$2', [owner, id])
+    await pool.query(`SELECT ${fields} FROM nota_runs r ${sourceJoin} WHERE r.owner=$1 AND r.id=$2`, [
+      owner,
+      id,
+    ])
   ).rows[0]
   if (!row) throw new HttpError(404, '找不到记录')
   return row
@@ -66,42 +92,62 @@ export async function historyPage(
   query: string,
   filter: 'all' | 'starred' | 'pending' | 'audio',
   before?: string,
+  deviceId?: string,
 ) {
   const conditions = {
     all: 'true',
     starred: 'starred',
     audio: 'audio IS NOT NULL',
-    pending: "state='ready' AND (NOT verified OR (proposal='pending' AND expires>clock_timestamp()))",
+    pending: "state='ready' AND (NOT verified OR (proposal='pending' AND r.expires>clock_timestamp()))",
   }
+  const byKind = deviceId === 'web' || deviceId === 'unknown'
   const { rows } = await pool.query(
-    `SELECT ${fields},starred FROM nota_runs
-     WHERE owner=$1 AND ${conditions[filter]}
+    `SELECT ${fields},starred FROM nota_runs r ${sourceJoin}
+     WHERE r.owner=$1 AND ${conditions[filter]}
+       AND ($4::uuid IS NULL OR r.device_id=$4)
+       AND ($5::text IS NULL OR coalesce(r.source_kind,'unknown')=$5)
        AND ($2::uuid IS NULL OR serial < (SELECT serial FROM nota_runs WHERE owner=$1 AND id=$2))
        AND ($3::text='' OR strpos(lower(input), lower($3))>0
             OR strpos(lower(result->>'summary'), lower($3))>0
             OR strpos(lower(result->'proposal'->>'title'), lower($3))>0)
      ORDER BY serial DESC LIMIT 21`,
-    [owner, before, query],
+    [owner, before, query, byKind ? null : deviceId, byKind ? deviceId : null],
   )
   return { items: rows.slice(0, 20), more: rows.length > 20 }
 }
 
-export async function state(pool: Pool, owner: string) {
-  const [count, runs, todos] = await Promise.all([
+export async function state(pool: Pool, owner: string, viewer: string | null) {
+  const [count, runs, todos, sources] = await Promise.all([
     pool.query(
       "SELECT count(*)::int AS used FROM nota_runs WHERE owner=$1 AND state<>'failed' AND bill_day=" +
         today,
       [owner],
     ),
-    pool.query('SELECT ' + fields + ' FROM nota_runs WHERE owner=$1 ORDER BY serial DESC LIMIT 200', [
-      owner,
-    ]),
     pool.query(
-      'SELECT t.* FROM nota_todos t JOIN nota_runs r ON r.id=t.run WHERE r.owner=$1 ORDER BY t.created DESC',
+      `SELECT ${fields} FROM nota_runs r ${sourceJoin} WHERE r.owner=$1 ORDER BY serial DESC LIMIT 200`,
+      [owner],
+    ),
+    pool.query(
+      `SELECT t.id,t.run,t.title,t.created,t.done,t.remind_at,${source},
+       CASE WHEN phone.id IS NULL THEN 'off' WHEN phone.id=$2 THEN 'here' ELSE 'other' END AS notification
+       FROM nota_todos t JOIN nota_runs r ON r.id=t.run ${sourceJoin}
+       LEFT JOIN nota_devices phone ON phone.id=t.notification_device_id AND phone.owner=r.owner
+         AND phone.revoked_at IS NULL AND phone.expires>now()
+       WHERE r.owner=$1 ORDER BY t.created DESC`,
+      [owner, viewer],
+    ),
+    pool.query(
+      `SELECT id,kind,label FROM nota_device_sources d WHERE owner=$1 AND
+         ((revoked_at IS NULL AND (kind='atom' OR expires>now()))
+          OR EXISTS (SELECT 1 FROM nota_runs r WHERE r.owner=$1 AND r.device_id=d.id))
+       UNION ALL SELECT NULL,'web','网页'
+       UNION ALL SELECT NULL,'unknown','早期记录'
+         WHERE EXISTS (SELECT 1 FROM nota_runs WHERE owner=$1 AND source_kind IS NULL)
+       ORDER BY kind,label,id`,
       [owner],
     ),
   ])
-  return { owner, used: count.rows[0].used, runs: runs.rows, todos: todos.rows }
+  return { owner, used: count.rows[0].used, runs: runs.rows, todos: todos.rows, sources: sources.rows }
 }
 
 export async function decide(
@@ -121,7 +167,9 @@ export async function decide(
       return { verified: true }
     }
     if (row.proposal === 'confirmed')
-      return (await c.query('SELECT * FROM nota_todos WHERE run=$1', [id])).rows[0]
+      return (
+        await c.query('SELECT id,run,title,done,created,remind_at FROM nota_todos WHERE run=$1', [id])
+      ).rows[0]
     if (action === 'cancel' && row.proposal) {
       await c.query("UPDATE nota_runs SET proposal='cancelled' WHERE id=$1", [id])
       return { cancelled: true }
@@ -136,11 +184,36 @@ export async function decide(
     )
     if (!accepted.rowCount) throw new HttpError(409, '提议无效、已放弃或已过期')
     return (
-      await c.query('INSERT INTO nota_todos(run,title,remind_at) VALUES($1,$2,$3) RETURNING *', [
-        id,
-        row.result.proposal.title,
-        remindAt,
-      ])
+      await c.query(
+        'INSERT INTO nota_todos(run,title,remind_at) VALUES($1,$2,$3) RETURNING id,run,title,done,created,remind_at',
+        [id, row.result.proposal.title, remindAt],
+      )
     ).rows[0]
   })
+}
+
+export async function claimReminder(pool: Pool, user: Identity, todo: string, takeover: boolean) {
+  if (user.kind !== 'mobile') throw new HttpError(403, '请在接收提醒的手机上操作')
+  await transaction(pool, async (c) => {
+    const {
+      rows: [row],
+    } = await c.query(
+      `SELECT t.notification_device_id AS phone, t.remind_at>clock_timestamp() AND NOT t.done AS eligible
+       FROM nota_todos t JOIN nota_runs r ON r.id=t.run
+       WHERE t.id=$1 AND r.owner=$2 FOR UPDATE OF t`,
+      [todo, user.owner],
+    )
+    if (!row) throw new HttpError(404, '找不到待办')
+    if (!row.eligible) throw new HttpError(409, '只能开启尚未完成且未到期的提醒')
+    if (row.phone === user.id) return
+    if (row.phone && !takeover) {
+      const active = await c.query(
+        'SELECT 1 FROM nota_devices WHERE id=$1 AND owner=$2 AND revoked_at IS NULL AND expires>now()',
+        [row.phone, user.owner],
+      )
+      if (active.rowCount) throw new HttpError(409, '此提醒已指定其他手机，请刷新后确认是否接管')
+    }
+    await c.query('UPDATE nota_todos SET notification_device_id=$2 WHERE id=$1', [todo, user.id])
+  })
+  return { ok: true }
 }

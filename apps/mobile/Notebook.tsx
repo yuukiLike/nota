@@ -6,6 +6,7 @@ import {
   Keyboard,
   Linking,
   Pressable,
+  ScrollView,
   Text,
   TextInput,
   View,
@@ -15,14 +16,17 @@ import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import {
   ApiError,
   NotaClient,
+  citationTitle,
   formatReminderTime,
   type Connection,
+  type DeviceSource,
   type State,
   type Run,
 } from '@nota/client'
 import { Brand, Button, ErrorText, ui } from './ui'
 import { useVoice } from './useVoice'
 import { useHistory } from './useHistory'
+import { watchForeground } from './sync'
 import { reminders } from './notifications'
 import type { ReminderState, ReminderStatus } from './reminders'
 
@@ -52,6 +56,39 @@ function status(r: Run) {
   }
 }
 
+function Sources({
+  sources,
+  history,
+  disabled,
+}: {
+  sources: DeviceSource[]
+  history: ReturnType<typeof useHistory>
+  disabled: boolean
+}) {
+  return (
+    <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
+      <Button
+        label="全部来源"
+        primary={!history.deviceId}
+        disabled={disabled}
+        onPress={() => history.setDeviceId()}
+      />
+      {sources.map(({ id, kind, label }) => {
+        const value = id ?? kind
+        return (
+          <Button
+            key={value}
+            label={label}
+            primary={history.deviceId === value}
+            disabled={disabled}
+            onPress={() => history.setDeviceId(value)}
+          />
+        )
+      })}
+    </ScrollView>
+  )
+}
+
 function Reminder({
   time,
   done,
@@ -66,20 +103,23 @@ function Reminder({
   enable: () => void
 }) {
   const retry = status === 'failed' || status === 'denied'
-  const message = !reminders
-    ? '本机不支持定时通知'
-    : {
-        scheduled: '已安排本机通知',
-        failed: '未能核实本机通知，请重试',
-        denied: '请在系统设置中允许通知，再重试',
-        off: '本机通知未开启',
-        elapsed: '提醒时间已过',
-      }[status ?? 'off']
+  const message =
+    !reminders && status !== 'other'
+      ? '本机不支持定时通知'
+      : {
+          scheduled: '已安排本机通知',
+          unconfirmed: '已安排本机通知，归属待核对',
+          other: '已指定其他手机提醒',
+          failed: '未能核实本机通知，请重试',
+          denied: '请在系统设置中允许通知，再重试',
+          off: '本机通知未开启',
+          elapsed: '提醒时间已过',
+        }[status ?? 'off']
   return (
     <View style={ui.quote}>
       <Text style={ui.label}>{formatReminderTime(time)} · 上海时间</Text>
       <Text style={ui.muted}>{done ? '待办已完成' : '电脑已保存 · ' + message}</Text>
-      {!done && reminders && (retry || status === 'off') && (
+      {!done && reminders && (retry || status === 'off' || status === 'other') && (
         <View style={ui.row}>
           {status === 'denied' && (
             <Button
@@ -94,7 +134,7 @@ function Reminder({
           )}
           <Button
             disabled={disabled}
-            label={retry ? '重试本机通知' : '在本机开启提醒'}
+            label={status === 'other' ? '改由本机提醒' : retry ? '重试本机通知' : '在本机开启提醒'}
             onPress={enable}
           />
         </View>
@@ -127,6 +167,7 @@ function Note({
         <Text style={ui.muted}>{date(run.created)}</Text>
         <Text style={ui.label}>{status(run)}</Text>
       </View>
+      {run.source && <Text style={ui.muted}>来自 {run.source.label}</Text>}
       <Text selectable style={ui.subtitle}>
         {title || '正在转写录音…'}
       </Text>
@@ -141,7 +182,7 @@ function Note({
       )}
       {run.result?.sources.map((note) => (
         <View style={ui.quote} key={note.id}>
-          <Text style={ui.muted}>引用原话</Text>
+          <Text style={ui.muted}>{citationTitle(run, note.id)}</Text>
           <Text style={ui.body}>{note.text}</Text>
         </View>
       ))}
@@ -199,78 +240,71 @@ export default function Notebook({
   const [previewing, setPreviewing] = useState(false)
   const busy = working || voice.active
   const [error, setError] = useState('')
+  const [syncError, setSyncError] = useState('')
   const [view, setView] = useState<'notes' | 'history' | 'tasks'>('notes')
   const tasks = view === 'tasks'
   const browsing = view === 'history'
   const [local, setLocal] = useState<ReminderState>({ byRun: {}, warning: '' })
   const [playing, setPlaying] = useState('')
-  const [active, setActive] = useState(true)
+  const [active, setActive] = useState(() => AppState.currentState === 'active')
   const player = useAudioPlayer(null, { allowsExternalPlayback: false })
   const audio = useAudioPlayerStatus(player)
   const sending = useRef(false)
   const pending = useRef<{ draft: Draft; key: string } | null>(null)
-  const revision = useRef(0)
+  const sync = useRef<ReturnType<typeof watchForeground>>(undefined)
+  const leaving = useRef(false)
   useEffect(() => {
     if (pending.current?.draft !== draft) pending.current = null
   }, [draft])
 
   const fail = useCallback(
-    (e: unknown) => {
+    (e: unknown, automatic = false) => {
+      if (leaving.current) return
       if (e instanceof ApiError && e.status === 401) {
+        leaving.current = true
+        sync.current?.stop()
         void onExit('连接已失效，请在电脑重新生成配对码。')
         return
       }
-      setError(e instanceof ApiError ? e.message : '请求失败，请检查服务地址和网络后重试。')
+      const message = e instanceof ApiError ? e.message : '请求失败，请检查服务地址和网络后重试。'
+      if (automatic) setSyncError(message)
+      else setError(message)
     },
     [onExit],
   )
-  const history = useHistory(client, active && browsing, fail)
-  const hasQuery = !!history.query.trim()
-
-  // Discard a refresh if a newer refresh or sign-out has started in the meantime.
-  const refresh = useCallback(
-    async (checkDevice = false, enableRun?: string) => {
-      const version = ++revision.current
-      try {
-        const [data, device] = await Promise.all([
-          client.state(),
-          checkDevice ? client.device() : undefined,
-        ])
-        if (version !== revision.current) return
-        const snapshot = await reminders?.sync(data.todos, enableRun)
-        if (version !== revision.current) return
-        if (snapshot) setLocal(snapshot)
-        if (device) setDevice(device)
-        setState(data)
-        setError('')
-      } catch (e) {
-        if (version === revision.current) fail(e)
-      }
-    },
-    [client, fail],
-  )
+  const history = useHistory(client, active && browsing && !!state, fail)
+  const { reload: reloadHistory } = history
+  const hasQuery = !!history.query.trim() || !!history.deviceId
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => setActive(s === 'active'))
-    return () => {
-      sub.remove()
-      revision.current++
-    }
+    return () => sub.remove()
   }, [])
   useEffect(() => {
-    if (active) void refresh(true)
-    else {
-      revision.current++
+    if (!active) {
       setState(undefined)
       player.pause()
       setPlaying('')
+      return
     }
-  }, [active, refresh, player])
-  useEffect(() => {
-    if (!active || busy || !state || error) return
-    const waiting = state.runs.some((r) => r.state === 'queued' || r.state === 'running')
-    const timer = setTimeout(refresh, waiting ? 1000 : 30000)
-    return () => clearTimeout(timer)
-  }, [state, busy, refresh, active, error])
+    if (leaving.current) return
+    sync.current = watchForeground({
+      client,
+      reminders,
+      writing: () => sending.current,
+      reloadHistory,
+      apply(data, device, local) {
+        if (device) setDevice(device)
+        if (local) setLocal(local)
+        setState(data)
+        setSyncError('')
+      },
+      fail: (e) => fail(e, true),
+    })
+    return () => {
+      sync.current?.stop()
+      sync.current = undefined
+    }
+  }, [active, client, fail, reloadHistory, player])
 
   useEffect(() => {
     if (audio.didJustFinish) setPlaying('')
@@ -296,22 +330,21 @@ export default function Notebook({
     player.play()
   }
 
-  async function perform(work: () => Promise<void>, reload = true, enableRun?: string) {
-    if (sending.current) return
+  async function perform(work: () => Promise<void>, waitForRefresh = true) {
+    if (sending.current || leaving.current) return
     sending.current = true
-    revision.current++
+    sync.current?.invalidate()
     setBusy(true)
     setError('')
     try {
       await work()
-      if (reload) {
-        await refresh(false, enableRun)
-        if (browsing) await history.reload()
-      }
     } catch (e) {
       fail(e)
+      waitForRefresh = false
     } finally {
       sending.current = false
+      const refreshed = sync.current?.refresh()
+      if (waitForRefresh) await refreshed
       setBusy(false)
     }
   }
@@ -348,6 +381,8 @@ export default function Notebook({
         style: 'destructive',
         onPress: () =>
           perform(async () => {
+            leaving.current = true
+            sync.current?.stop()
             let notice = ''
             try {
               await client.disconnect()
@@ -355,9 +390,24 @@ export default function Notebook({
               notice = '已退出本机，请在电脑撤销此手机的连接。'
             }
             await onExit(notice)
-          }, false),
+          }),
       },
     ])
+  }
+  async function enableReminder(run: string, takeover = false) {
+    if (!reminders || leaving.current || AppState.currentState !== 'active') return
+    const snapshot = await client.state()
+    if (leaving.current || AppState.currentState !== 'active') return
+    const status = await reminders.enable(snapshot.todos, run, client, takeover)
+    if (!status || leaving.current) return
+    if (AppState.currentState === 'active') setState(snapshot)
+    setLocal((previous) => ({
+      byRun: { ...previous.byRun, [run]: status },
+      warning:
+        status === 'unconfirmed'
+          ? '本机已排期，尚未确认由哪台手机提醒。请联网后刷新核对，多台手机可能同时响起。'
+          : previous.warning,
+    }))
   }
   const todos = state?.todos ?? []
   const remindersByRun = new Map(todos.filter((t) => t.remind_at).map((t) => [t.run, t]))
@@ -368,9 +418,15 @@ export default function Notebook({
       <Reminder
         time={todo.remind_at}
         done={todo.done}
-        status={local.byRun[run]}
+        status={local.byRun[run] ?? (todo.notification === 'other' ? 'other' : undefined)}
         disabled={busy}
-        enable={() => perform(() => refresh(false, run), false)}
+        enable={() => {
+          if (todo.notification !== 'other') return perform(() => enableReminder(run))
+          Alert.alert('改由本机提醒？', '原手机下次同步时会取消通知。若它处于离线或后台，仍可能响起。', [
+            { text: '取消', style: 'cancel' },
+            { text: '改由本机提醒', onPress: () => perform(() => enableReminder(run, true)) },
+          ])
+        }}
       />
     )
   }
@@ -405,12 +461,13 @@ export default function Notebook({
           label="刷新"
           disabled={busy}
           onPress={() => {
-            void refresh(true)
-            if (browsing) void history.reload()
+            setError('')
+            void sync.current?.refresh(true)
           }}
         />
       </View>
       <ErrorText message={error} />
+      <ErrorText message={syncError} />
       <ErrorText message={local.warning} />
       {browsing && <ErrorText message={history.error} />}
       {browsing && (
@@ -427,6 +484,9 @@ export default function Notebook({
           onChangeText={history.setQuery}
           onSubmitEditing={() => Keyboard.dismiss()}
         />
+      )}
+      {browsing && !!state?.sources?.length && (
+        <Sources sources={state.sources} history={history} disabled={busy} />
       )}
       {state && device && view === 'notes' && (
         <View style={ui.card}>
@@ -562,7 +622,7 @@ export default function Notebook({
   return (
     <FlatList<Run | State['todos'][number]>
       key={view}
-      data={tasks ? todos : browsing ? history.items : state?.runs}
+      data={state && (tasks ? todos : browsing ? history.items : state.runs)}
       contentContainerStyle={ui.stack}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
@@ -575,7 +635,7 @@ export default function Notebook({
               ? '确认一条待办后，就可以在这里勾选。'
               : browsing
                 ? hasQuery
-                  ? '没有找到相关对话，请换个关键词。'
+                  ? '没有找到相关对话，请调整来源或关键词。'
                   : '还没有对话记录。'
                 : '试用一次录音样本，熟悉第一条便签。'}
           </Text>
@@ -621,6 +681,7 @@ export default function Notebook({
                 {item.title}
               </Text>
             </Pressable>
+            {item.source && <Text style={ui.muted}>来自 {item.source.label}</Text>}
             {reminder(item.run)}
           </View>
         ) : (
@@ -631,11 +692,11 @@ export default function Notebook({
             play={() => play(item.id)}
             reminder={item.proposal === 'confirmed' ? reminder(item.id) : undefined}
             decide={(action) =>
-              perform(
-                () => client.decide(item.id, action),
-                true,
-                action === 'confirm' && item.result?.proposal?.remindAt ? item.id : undefined,
-              )
+              perform(async () => {
+                await client.decide(item.id, action)
+                if (action === 'confirm' && item.result?.proposal?.remindAt)
+                  await enableReminder(item.id)
+              })
             }
           />
         )

@@ -2,7 +2,14 @@ export { wavHeader } from '@nota/speech/wav'
 // No Node imports at runtime. This module also ships in the Expo bundle.
 import type { Result } from '@nota/agent/types'
 
+export type DeviceSource = {
+  id: string | null
+  kind: 'web' | 'atom' | 'mobile' | 'unknown'
+  label: string
+}
 export type Run = {
+  source?: DeviceSource
+  citation_labels?: Record<string, string> | null
   agent_name?: string | null
   id: string
   input: string
@@ -15,7 +22,13 @@ export type Run = {
   proposal?: 'pending' | 'confirmed' | 'cancelled' | 'expired' | null
   expires?: string | null
 }
+export function citationTitle(run: Run, id: string) {
+  const label = run.citation_labels?.[id]
+  return label ? '引用原话 · 来自 ' + label : '引用原话'
+}
 export type Todo = {
+  source?: DeviceSource
+  notification?: 'off' | 'here' | 'other'
   id: string
   created: string
   title: string
@@ -36,7 +49,7 @@ export function formatReminderTime(iso: string): string {
   const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
   return `${values.year}/${values.month}/${values.day} ${values.hour}:${values.minute}`
 }
-export type State = { owner: string; used: number; runs: Run[]; todos: Todo[] }
+export type State = { owner: string; used: number; runs: Run[]; todos: Todo[]; sources: DeviceSource[] }
 export type Connection = { url: string; token: string; owner: string }
 export type Board = { board: 'atoms3' | 'atoms3r'; id: string; version: string }
 export class ApiError extends Error {
@@ -59,6 +72,9 @@ export function serverUrl(input: string) {
 
 async function send<T>(base: string, path: string, options: RequestInit = {}): Promise<T> {
   const abort = new AbortController()
+  const cancel = () => abort.abort()
+  if (options.signal?.aborted) cancel()
+  else options.signal?.addEventListener('abort', cancel)
   const timer = setTimeout(() => abort.abort(), 15000)
   try {
     const response = await fetch(base + '/api/' + path, {
@@ -67,14 +83,18 @@ async function send<T>(base: string, path: string, options: RequestInit = {}): P
       redirect: 'error',
       signal: abort.signal,
     })
-    const data = await response.json()
-    if (!response.ok) throw new ApiError(data.error || '请求失败', response.status)
-    return data
+    if (!response.ok) {
+      // Reverse proxies may return HTML or no body. Keep the status for retry decisions.
+      const data = await response.json().catch(() => null)
+      throw new ApiError(data?.error || '请求失败', response.status)
+    }
+    return await response.json()
   } catch (e) {
     if (e instanceof ApiError) throw e
     throw new ApiError('无法连接 Nota，请检查服务地址和网络')
   } finally {
     clearTimeout(timer)
+    options.signal?.removeEventListener('abort', cancel)
   }
 }
 
@@ -120,8 +140,46 @@ export class NotaClient {
   state() {
     return this.call<State>('state')
   }
-  history(query: string, before?: string) {
-    return this.call<{ items: Run[]; more: boolean }>('nota/history/search', { query, before })
+  history(query: string, before?: string, deviceId?: string) {
+    return this.call<{ items: Run[]; more: boolean }>('nota/history/search', { query, before, deviceId })
+  }
+  // The cursor is only an invalidation hint. Refresh after every (re)connection.
+  watch(onChange: () => void, onUnauthorized: (error: ApiError) => void) {
+    const controller = new AbortController()
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let cursor: string | undefined
+    const poll = async () => {
+      while (!controller.signal.aborted) {
+        try {
+          const path = 'nota/changes' + (cursor ? '?since=' + encodeURIComponent(cursor) : '')
+          const next = await send<{ cursor: string }>(this.base, path, {
+            headers: this.headers,
+            signal: controller.signal,
+          })
+          if (controller.signal.aborted) return
+          if (!next.cursor) throw new ApiError('无效的同步响应')
+          if (cursor !== next.cursor) onChange()
+          cursor = next.cursor
+        } catch (error) {
+          if (controller.signal.aborted) return
+          if (error instanceof ApiError && error.status === 401) return onUnauthorized(error)
+          cursor = undefined
+          retry = setTimeout(poll, 3000)
+          return
+        }
+      }
+    }
+    void poll()
+    return () => {
+      controller.abort()
+      clearTimeout(retry)
+    }
+  }
+  async claimReminder(todoId: string, takeover = false) {
+    await this.call('nota/todos/' + encodeURIComponent(todoId) + '/reminder', { takeover })
+  }
+  async reportBoard(board: Board) {
+    await this.call('device/board', board, 'PATCH')
   }
   example(name: 'remember' | 'direct') {
     return this.call<{ text: string; wav: string }>('examples/' + name)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import type { Todo } from '@nota/client'
+import { ApiError, type Todo } from '@nota/client'
 import { ReminderScheduler, type NotificationDriver } from '../apps/mobile/reminders.ts'
 
 const order: Todo = {
@@ -39,6 +39,151 @@ function phone() {
   }
   return { driver, scheduled, permissions, pending, delivered, scheduler: new ReminderScheduler(driver) }
 }
+
+const here: Todo = { ...order, notification: 'here' }
+const other: Todo = { ...order, notification: 'other' }
+const off: Todo = { ...order, notification: 'off' }
+
+test('手机提醒 · 仅指定手机自动补排，接管要先确认授权，原手机同步后撤销', async () => {
+  const first = phone()
+  const second = phone()
+  const claims: [string, boolean][] = []
+  const client = {
+    async claimReminder(id: string, takeover = false) {
+      claims.push([id, takeover])
+    },
+  }
+  await first.scheduler.sync([off], order.run, client)
+  assert.equal(first.pending.size, 0)
+  assert.deepEqual(first.permissions, [false])
+  assert.equal(await first.scheduler.enable([off], order.run, client), 'scheduled')
+  assert.deepEqual(claims, [[order.id, false]])
+  assert.equal(first.pending.size, 1)
+  assert.equal((await first.scheduler.sync([here])).byRun[order.run], 'scheduled')
+  await first.scheduler.sync([here])
+  assert.equal(first.scheduled.length, 1)
+  assert.deepEqual(first.permissions, [false, true, false, false])
+
+  assert.equal((await second.scheduler.sync([other])).byRun[order.run], 'other')
+  await second.scheduler.enable([other], order.run, client)
+  assert.deepEqual(second.permissions, [])
+  assert.equal(claims.length, 1)
+  assert.equal(await second.scheduler.enable([other], order.run, client, true), 'scheduled')
+  assert.deepEqual(claims.at(-1), [order.id, true])
+  // B may be offline or in the background before its next state request.
+  await first.scheduler.sync([other])
+  assert.equal(first.pending.size, 0)
+  assert.equal(second.pending.size, 1)
+  await second.scheduler.sync([here])
+  assert.equal(second.scheduled.length, 1)
+  await second.scheduler.sync([off], undefined, client)
+  assert.equal(second.pending.size, 0)
+  assert.equal(claims.length, 2)
+})
+
+test('手机提醒 · 确认系统已收录后才接管，排期失败或无法核对时原手机仍负责提醒', async () => {
+  const original = phone()
+  await original.scheduler.sync([here])
+  const { scheduler, driver, pending } = phone()
+  const events: string[] = []
+  const client = {
+    async claimReminder() {
+      events.push('接管')
+      await original.scheduler.sync([other])
+    },
+  }
+  const enable = () => scheduler.enable([other], order.run, client, true)
+  const { schedule, pending: read } = driver
+  driver.schedule = async () => {}
+  await assert.rejects(enable(), /未能核实/)
+  driver.schedule = schedule
+  driver.pending = async () => {
+    if (pending.size) throw Error('无法读取系统队列')
+    return read()
+  }
+  await assert.rejects(enable(), /未能核实/)
+  assert.equal(events.length, 0)
+  assert.equal(original.pending.size, 1)
+  assert.equal(pending.size, 0)
+
+  driver.pending = async () => {
+    if (pending.size) events.push('查到本机排期')
+    return read()
+  }
+  assert.equal(await enable(), 'scheduled')
+  assert.deepEqual(events, ['查到本机排期', '接管'])
+  assert.equal(original.pending.size, 0)
+  assert.equal(pending.size, 1)
+})
+
+test('手机提醒 · 接管回执不明先保留本机通知，重启后按服务端归属核对', async () => {
+  for (const todo of [here, other, off]) {
+    const { scheduler, driver, pending, scheduled } = phone()
+    let attempts = 0
+    const client = {
+      async claimReminder() {
+        attempts++
+        throw new ApiError('未收到回执', todo === off ? 503 : 0)
+      },
+    }
+    assert.equal(await scheduler.enable([other], order.run, client, true), 'unconfirmed')
+    assert.equal(pending.size, 1)
+    const restarted = new ReminderScheduler(driver)
+    const state = await restarted.sync([todo], undefined, client)
+    assert.equal(state.byRun[order.run], todo === here ? 'scheduled' : todo.notification)
+    assert.equal(pending.size, todo === here ? 1 : 0)
+    assert.equal(scheduled.length, 1)
+    assert.equal(attempts, 1)
+  }
+})
+
+test('手机提醒 · 无权限、已完成或过期时不认领，并发确认冲突后撤销临时排期', async () => {
+  const { scheduler, driver, pending, permissions, scheduled } = phone()
+  let attempts = 0
+  const client = {
+    async claimReminder(_id: string, takeover = false) {
+      attempts++
+      assert.equal(takeover, false)
+      throw new ApiError('已指定其他手机', 409)
+    },
+  }
+  await scheduler.enable([{ ...off, done: true }], order.run, client)
+  await scheduler.enable([{ ...off, remind_at: new Date(0).toISOString() }], order.run, client)
+  await scheduler.enable([{ ...off, remind_at: null }], order.run, client)
+  assert.deepEqual(permissions, [])
+  const permission = driver.permission
+  driver.permission = async () => 'denied'
+  await assert.rejects(scheduler.enable([other], order.run, client, true), /允许通知/)
+  assert.equal(attempts, 0)
+  assert.equal((await scheduler.sync([here])).byRun[order.run], 'denied')
+  driver.permission = permission
+  await assert.rejects(scheduler.enable([off], order.run, client), { status: 409 })
+  assert.equal(attempts, 1)
+  assert.equal(scheduled.length, 1)
+  assert.equal(pending.size, 0)
+})
+
+test('手机提醒 · 只迁移旧版本地排期，断网保留，冲突清理，解绑交回登录页', async () => {
+  const { scheduler, pending, permissions } = phone()
+  pending.add('nota-reminder-' + order.run)
+  let status = 0
+  const client = {
+    async claimReminder(id: string, takeover = false) {
+      assert.equal(id, order.id)
+      assert.equal(takeover, false)
+      throw new ApiError('认领失败', status)
+    },
+  }
+  const migrate = () => scheduler.sync([off], undefined, client)
+  assert.match((await migrate()).warning, /尚未同步/)
+  assert.equal(pending.size, 1)
+  status = 401
+  await assert.rejects(migrate(), { status: 401 })
+  status = 409
+  assert.equal((await migrate()).byRun[order.run], 'off')
+  assert.equal(pending.size, 0)
+  assert.deepEqual(permissions, [false, false, false])
+})
 
 test('手机提醒 · 电脑保存不主动开通知，确认、重试和重启只排一次，完成后取消', async () => {
   const { scheduler, driver, pending, scheduled, permissions } = phone()

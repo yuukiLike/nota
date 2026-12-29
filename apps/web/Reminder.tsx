@@ -1,7 +1,8 @@
 import { Bell } from 'lucide-react'
 import { formatReminderTime } from '@nota/client'
 
-export const reminderHint = '请在已配对的 iPhone 上打开 Nota 同步并允许通知。网页不会发送提醒。'
+export const reminderHint =
+  '每条提醒可指定一部 iPhone。请在手机的待办中开启提醒并允许通知，网页不会发送提醒。'
 
 export function ReminderTime({ at }: { at: string }) {
   return (

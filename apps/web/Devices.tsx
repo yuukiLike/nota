@@ -2,13 +2,29 @@ import { useEffect, useRef, useState } from 'react'
 import { AudioLines, ChevronRight, Cpu, Mic, Smartphone, Square, Trash2, Upload } from 'lucide-react'
 import { message, Modal, request, time } from '@nota/ui'
 import { normalize } from '@nota/ui/audio'
+import type { Board, State } from '@nota/client'
 import { useRecorder } from './useRecorder.ts'
 
 type Kind = 'mobile' | 'atom'
 type Pin = { kind: Kind; expires: string; code: string }
+type Device = {
+  id: string
+  kind: Kind
+  label: string
+  board: Board['board'] | null
+  version: string | null
+  last_seen: string | null
+  first_activated_at: string | null
+  expires: string
+}
 type Inventory = {
   pending: Omit<Pin, 'code'>[]
-  devices: { id: string; kind: Kind; label: string; version?: string; expires: string }[]
+  devices: Device[]
+}
+type Firmware = {
+  status: 'unconfigured' | 'current' | 'available' | 'incompatible'
+  version?: string
+  from?: string
 }
 export type Voice = { enabled: boolean; enrolled: boolean }
 const describe = { mobile: '手机', atom: 'ATOM' }
@@ -215,63 +231,207 @@ function VoicePanel({
   )
 }
 
-type Props = {
+function DeviceRow({
+  device,
+  owner,
+  label,
+  busy,
+  act,
+}: {
+  device: Device
   owner: string
+  label: string
+  busy: boolean
+  act: (task: () => Promise<void>, success: string) => Promise<void>
+}) {
+  const [name, setName] = useState<string>()
+  const [checking, setChecking] = useState(false)
+  const [check, setCheck] = useState<{ version: string | null; text: string; failed?: boolean }>()
+  const trimmed = name?.trim() ?? ''
+  const invalid = !trimmed || trimmed.length > 40 || /\p{C}/u.test(trimmed)
+  const path = 'devices/' + device.id
+  const headers = forOwner(owner)
+  const expired = Date.parse(device.expires) <= Date.now()
+  const atom = device.kind === 'atom'
+  const model = device.board
+    ? { atoms3: 'AtomS3', atoms3r: 'AtomS3R' }[device.board]
+    : describe[device.kind]
+
+  async function checkFirmware() {
+    setChecking(true)
+    setCheck(undefined)
+    try {
+      const { status, version, from } = await request<Firmware>(path + '/firmware', undefined, {
+        headers,
+      })
+      const text = {
+        unconfigured: '尚未配置在线固件源或验签公钥。',
+        current: '当前固件 ' + device.version + ' 已是最新签名版本。',
+        available: '可更新至 ' + version + '，签名已验证。请停止桥接，再通过 USB 预检并确认写入。',
+        incompatible: '在线版本 ' + version + ' 仅支持从 ' + from + ' 升级，与当前固件不兼容。',
+      }[status]
+      setCheck({ version: device.version, text })
+    } catch (e) {
+      setCheck({ version: device.version, text: message(e), failed: true })
+    } finally {
+      setChecking(false)
+    }
+  }
+  return (
+    <article aria-label={label} className="device">
+      <div className="row">
+        {atom ? <Cpu /> : <Smartphone />}
+        <strong>{label}</strong>
+      </div>
+      <p className="sub">
+        {model}
+        {atom && (device.version === '0.0.0' ? ' · 虚拟设备' : ' · 固件 ' + (device.version || '未知'))}
+        {device.first_activated_at &&
+          ' · 首次激活 ' + new Date(device.first_activated_at).toLocaleDateString('zh-CN')}
+      </p>
+      <p className="small">
+        {device.last_seen ? '最近连接 ' + time(device.last_seen) : '暂无连接记录'}
+        {expired ? ' · 已过期，需重新配对' : ' · ' + time(device.expires) + ' 到期'}
+      </p>
+      {name !== undefined ? (
+        <form
+          className="row wrap"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (invalid || busy) return
+            void act(async () => {
+              await request(path, { label: trimmed }, { method: 'PATCH', headers })
+              setName(undefined)
+            }, '设备名称已保存。')
+          }}
+        >
+          <input
+            aria-label="设备名称"
+            autoFocus
+            required
+            maxLength={40}
+            disabled={busy}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                setName(undefined)
+              }
+            }}
+          />
+          <button className="primary" disabled={busy || invalid}>
+            保存
+          </button>
+          <button type="button" className="soft" disabled={busy} onClick={() => setName(undefined)}>
+            取消
+          </button>
+          {invalid && <small role="alert">请输入 1 至 40 个字符，不能包含控制字符。</small>}
+        </form>
+      ) : (
+        <div className="row wrap">
+          <button className="soft" disabled={busy} onClick={() => setName(device.label)}>
+            重命名
+          </button>
+          {atom && (
+            <button className="soft" disabled={busy || checking} onClick={checkFirmware}>
+              {checking ? '检查中…' : '检查固件更新'}
+            </button>
+          )}
+          <button
+            className="soft bad unplug"
+            disabled={busy}
+            onClick={() => {
+              if (!window.confirm('解除「' + label + '」的连接？只影响这台设备，对话和待办会保留。'))
+                return
+              void act(async () => {
+                await request(path, undefined, { method: 'DELETE', headers })
+              }, '已解除连接。')
+            }}
+          >
+            解除连接
+          </button>
+        </div>
+      )}
+      {check && check.version === device.version && (
+        <p className={check.failed ? 'error' : 'sub'} role={check.failed ? 'alert' : 'status'}>
+          {check.text}
+        </p>
+      )}
+    </article>
+  )
+}
+
+type Props = {
+  account: State
+  refresh: () => void
   demo: boolean
   mobileUrl?: string
   close: () => void
   updateVoice: (v: Voice) => void
 }
-export default function Devices({ owner, demo, mobileUrl, close, updateVoice }: Props) {
+export default function Devices({ account, refresh, demo, mobileUrl, close, updateVoice }: Props) {
+  const { owner } = account
   const [data, setData] = useState<Inventory>()
   const [voice, setVoice] = useState<Voice>()
   const [pin, setPin] = useState<Pin>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const revision = useRef(0)
+  const [loadError, setLoadError] = useState('')
   const headers = forOwner(owner)
-  const reload = async (poll = false) => {
-    const n = ++revision.current
-    const value = await request<Inventory>('devices', undefined, { headers })
-    if (n !== revision.current) return
-    setData(value)
-    if (
-      poll &&
-      pin &&
-      !value.pending.some((item) => item.kind === pin.kind && item.expires === pin.expires)
-    ) {
-      setPin(undefined)
-      setNotice(
-        value.devices.some(
-          (d) =>
-            d.kind === pin.kind &&
-            !data?.devices.some((before) => before.id === d.id && before.expires === d.expires),
-        )
-          ? describe[pin.kind] + ' 已连接，请核对下方设备列表。'
-          : '配对码已失效，请核对下方设备列表。',
-      )
-    }
-  }
   useEffect(() => {
-    reload().catch((e) => setError(message(e)))
     request<Voice>('voice', undefined, { headers })
       .then(setVoice)
       .catch((e) => setError(message(e)))
   }, [])
   useEffect(() => {
-    if (!pin || busy) return
-    const timer = setInterval(() => reload(true).catch((e) => setError(message(e))), 2500)
-    return () => clearInterval(timer)
-  }, [pin, busy])
-  async function act(fn: () => Promise<void>) {
+    if (busy) return
+    const abort = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function reload() {
+      try {
+        const value = await request<Inventory>('devices', undefined, { headers, signal: abort.signal })
+        if (abort.signal.aborted) return
+        setData(value)
+        setLoadError('')
+        if (
+          pin &&
+          !value.pending.some((item) => item.kind === pin.kind && item.expires === pin.expires)
+        ) {
+          setPin(undefined)
+          const paired = value.devices.some(
+            (d) =>
+              d.kind === pin.kind &&
+              !data?.devices.some((before) => before.id === d.id && before.expires === d.expires),
+          )
+          setNotice(
+            paired
+              ? describe[pin.kind] + ' 已连接，请核对下方设备列表。'
+              : '配对码已失效，请核对下方设备列表。',
+          )
+          return
+        }
+      } catch (e) {
+        if (abort.signal.aborted) return
+        setLoadError(message(e))
+      }
+      if (pin) timer = setTimeout(reload, 2500)
+    }
+    void reload()
+    return () => {
+      abort.abort()
+      clearTimeout(timer)
+    }
+  }, [account, pin, busy])
+  async function act(fn: () => Promise<void>, success = '') {
     setBusy(true)
     setError('')
     setNotice('')
-    revision.current++
     try {
       await fn()
-      await reload()
+      setNotice(success)
+      refresh()
     } catch (e) {
       setError(message(e))
     } finally {
@@ -293,6 +453,7 @@ export default function Devices({ owner, demo, mobileUrl, close, updateVoice }: 
       <div className="stack setup">
         <div>
           <h3>连接到 {owner}</h3>
+          <p className="sub">同一账号可连接多台 ATOM 和手机，共用对话、待办和每日额度。</p>
           <p className="sub">
             {demo
               ? '体验账号没有密码，仅用样本试用。请用 pnpm setup:local 创建私人账号。'
@@ -354,9 +515,9 @@ export default function Devices({ owner, demo, mobileUrl, close, updateVoice }: 
               </button>
             </div>
           ))}
-        {error && (
+        {(error || loadError) && (
           <p className="error" role="alert">
-            {error}
+            {error || loadError}
           </p>
         )}
         {notice && (
@@ -376,42 +537,24 @@ export default function Devices({ owner, demo, mobileUrl, close, updateVoice }: 
                 安装固件。标准机型由电脑麦克风录音。
               </li>
               <li>
-                升级前停止桥接。用 <code>pnpm firmware info 串口</code> 核对版本，再运行{' '}
-                <code>pnpm firmware upgrade 板型 串口</code> 预检。写入需另行确认。
+                页面只检查签名版本。升级前停止桥接，用 <code>pnpm firmware info 串口</code> 核对版本。
+                在线升级用 <code>pnpm firmware update 板型 串口</code> 预检，写入需另行确认。
               </li>
             </ol>
           </details>
         )}
         {!!data?.devices.length && (
           <section className="stack setup-part">
-            <h3>已连接 · {data.devices.length}</h3>
+            <h3>已配对 · {data.devices.length}</h3>
             {data.devices.map((d) => (
-              <div key={d.id} className="row spread">
-                <div className="row">
-                  {d.kind === 'atom' ? <Cpu /> : <Smartphone />}
-                  <div>
-                    <strong>{d.label}</strong>
-                    <p className="small">
-                      {d.version &&
-                        (d.version === '0.0.0' ? '虚拟设备 · ' : '配对时固件 ' + d.version + ' · ')}
-                      {time(d.expires)} 到期
-                    </p>
-                  </div>
-                </div>
-                <button
-                  className="soft bad unplug"
-                  disabled={busy}
-                  onClick={() => {
-                    if (window.confirm('解除 ' + d.label + ' 的访问权限？再使用时需要重新配对。'))
-                      void act(async () => {
-                        await request('devices/' + d.id, undefined, { method: 'DELETE', headers })
-                        setNotice('已解除连接。')
-                      })
-                  }}
-                >
-                  解除连接
-                </button>
-              </div>
+              <DeviceRow
+                key={d.id}
+                device={d}
+                owner={owner}
+                label={account.sources.find((s) => s.id === d.id)?.label ?? d.label}
+                busy={busy}
+                act={act}
+              />
             ))}
           </section>
         )}

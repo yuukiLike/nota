@@ -9,20 +9,25 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { Pool } from '@nota/database'
-import { admit, decide, digest, getRun, historyPage, HttpError, state } from './ledger.ts'
+import { admit, claimReminder, decide, digest, getRun, historyPage, HttpError, state } from './ledger.ts'
 import { checkOwner, credentials, registerDevices, throttle } from './devices.ts'
+import { registerEvents } from './events.ts'
 import { registerVoice } from './voice.ts'
 import { registerVocabulary } from './vocabulary.ts'
 import { registerStudio } from './studio.ts'
 import { processing, type Engine } from './worker.ts'
 
 export const demoUsers = { 林舟: '', 小北: '' }
+const usesDemoNames = (users: Record<string, string>) =>
+  Object.keys(users).some((name) => Object.hasOwn(demoUsers, name))
+
 export function accounts(): Record<string, string> {
   const raw = process.env.NOTA_USERS
   if (!raw) {
     if (
       process.env.NOTA_LIVE === '1' ||
       process.env.NOTA_MOBILE_ORIGIN ||
+      process.env.NOTA_BRIDGE_ORIGIN ||
       process.env.NOTA_VOICE === '1'
     )
       throw Error('真实模式、远程接入或声纹需配置 NOTA_USERS，可运行 pnpm setup:local')
@@ -43,11 +48,31 @@ export function accounts(): Record<string, string> {
   } catch {
     throw Error('请检查 NOTA_USERS 的 JSON 格式、账号名和密码长度（10 到 500 位）')
   }
-  if (Object.keys(users).some((name) => Object.hasOwn(demoUsers, name)))
-    throw Error('体验账号名已保留，请另选名称以隔离私人数据')
+  if (usesDemoNames(users)) throw Error('体验账号名已保留，请另选名称以隔离私人数据')
   if (!Object.keys(users).length) throw Error('请配置登录账号')
   return users
 }
+
+export function checkProxyOrigins(mobileOrigin?: string, bridgeOrigin?: string) {
+  function hostname(origin?: string) {
+    if (origin === undefined) return
+    const url = URL.parse(origin)
+    if (url?.protocol !== 'https:' || url.origin !== origin)
+      throw Error('远程入口仅填 HTTPS 源地址，不带凭据、路径或末尾斜线')
+    return url.hostname.replace(/\.$/, '')
+  }
+  const mobile = hostname(mobileOrigin)
+  const bridge = hostname(bridgeOrigin)
+  if (mobile !== undefined && mobile === bridge) throw Error('手机与 ATOM 入口需使用不同域名')
+}
+
+const bridgeRoutes = new Set([
+  'POST /api/pair',
+  'GET /api/device',
+  'PATCH /api/device/board',
+  'POST /api/nota/preview',
+  'POST /api/nota/runs',
+])
 const params = z.object({ id: z.string().uuid() })
 const login = z.object({ id: z.string(), password: z.string().max(500) }).strict()
 const submit = z
@@ -60,26 +85,28 @@ export function createAPI(
   engine: Engine,
   users: Record<string, string>,
   web = true,
-  options: { mobileOrigin?: string; voice?: VoiceEngine; publicUrl?: string } = {},
+  options: {
+    mobileOrigin?: string
+    bridgeOrigin?: string
+    voice?: VoiceEngine
+    publicUrl?: string
+  } = {},
 ) {
-  const app = fastify({ bodyLimit: 450000 })
   const demo = users === demoUsers
-  const { mobileOrigin } = options
-  if (
-    mobileOrigin &&
-    (demo ||
-      web ||
-      !mobileOrigin.startsWith('https://') ||
-      new URL(mobileOrigin).origin !== mobileOrigin)
-  )
-    throw Error('手机代理需独立账号和 HTTPS 源地址，不带路径或末尾斜线')
+  const { mobileOrigin, bridgeOrigin } = options
+  checkProxyOrigins(mobileOrigin, bridgeOrigin)
+  if (mobileOrigin && bridgeOrigin) throw Error('手机与 ATOM 入口需分别监听')
+  const proxyOrigin = mobileOrigin ?? bridgeOrigin
+  const proxyKind = mobileOrigin ? 'mobile' : bridgeOrigin ? 'atom' : undefined
+  if (proxyOrigin && (usesDemoNames(users) || web)) throw Error('远程入口需使用独立账号，不能开放网页')
+  const app = fastify({ bodyLimit: 450000 })
   const loginLimit = throttle(20)
   const keys = credentials(users)
   const previewReceipt = (owner: string, audio: Buffer, original: string) =>
     keys.hash('preview', JSON.stringify([owner, digest(audio), original]))
   const token = keys.session
   const browser = async (req: FastifyRequest): Promise<string> => {
-    if (mobileOrigin || req.headers.authorization !== undefined)
+    if (proxyOrigin || req.headers.authorization !== undefined)
       throw new HttpError(403, '仅限电脑登录账号')
     const row = (
       await pool.query(
@@ -94,22 +121,26 @@ export function createAPI(
     const { host, origin } = req.headers
     if (req.routeOptions.url === '/api/session' && req.headers.authorization !== undefined)
       throw new HttpError(403, '请从电脑管理登录状态')
-    if (mobileOrigin) {
+    if (proxyOrigin) {
       // The TLS proxy only forwards native API calls to a separate loopback port.
       const route = req.routeOptions.url ?? ''
-      if (
-        'https://' + host !== mobileOrigin ||
-        origin ||
-        req.headers.cookie ||
-        !(
-          route === '/api/pair' ||
+      const allowed = bridgeOrigin
+        ? bridgeRoutes.has(req.method + ' ' + route)
+        : route === '/api/pair' ||
           route === '/api/device' ||
           route === '/api/state' ||
           route.startsWith('/api/examples/') ||
           route.startsWith('/api/nota/')
-        )
+      if (
+        !allowed ||
+        !host ||
+        'https://' + host !== proxyOrigin ||
+        origin !== undefined ||
+        req.headers.cookie !== undefined ||
+        req.headers['sec-fetch-site'] !== undefined ||
+        req.headers['sec-fetch-dest'] !== undefined
       )
-        throw new HttpError(403, '仅限手机接口')
+        throw new HttpError(403, bridgeOrigin ? '仅限 ATOM 桥接接口' : '仅限手机接口')
     } else if (
       !host ||
       !/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) ||
@@ -137,28 +168,31 @@ export function createAPI(
     req.log.error('API 处理失败')
     return reply.code(500).send({ error: '服务暂时不可用，请按原请求重试' })
   })
-  const auth = registerDevices(
+  const identify = registerDevices(
     app,
     pool,
     engine,
     browser,
     keys,
-    mobileOrigin,
+    proxyKind,
     demo ? [] : Object.keys(demoUsers),
   )
+  const auth = async (req: FastifyRequest, allowAtom = false) => (await identify(req, allowAtom)).owner
+  if (!bridgeOrigin) registerEvents(app, pool, auth)
   const searchHistory = async (req: FastifyRequest, owner: string) => {
-    const { query, filter, before } = z
+    const { query, filter, before, deviceId } = z
       .object({
         query: z.string().trim().max(2000),
         filter: z.enum(['all', 'starred', 'pending', 'audio']).default('all'),
         before: z.string().uuid().optional(),
+        deviceId: z.union([z.string().uuid(), z.enum(['web', 'unknown'])]).optional(),
       })
       .strict()
       .parse(req.body)
-    return historyPage(pool, owner, query, filter, before)
+    return historyPage(pool, owner, query, filter, before, deviceId)
   }
   app.post('/api/nota/history/search', async (req) => searchHistory(req, await auth(req)))
-  if (!mobileOrigin) {
+  if (!proxyOrigin) {
     registerStudio(app, pool, browser, engine.system)
     registerVocabulary(app, pool, browser, previewReceipt)
     app.post('/api/history/search', async (req) => searchHistory(req, await browser(req)))
@@ -225,11 +259,15 @@ export function createAPI(
     return { owner: id }
   })
   app.delete('/api/session', async (req, reply) => {
+    await browser(req)
     await pool.query('DELETE FROM nota_sessions WHERE token_hash=$1', [token(req)])
     reply.header('Set-Cookie', cookieName + '=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0')
     return { ok: true }
   })
-  app.get('/api/state', async (req) => state(pool, await auth(req)))
+  app.get('/api/state', async (req) => {
+    const { owner, id } = await identify(req)
+    return state(pool, owner, id)
+  })
   const previewLimit = throttle(15)
   let previewing = false
   app.post('/api/nota/preview', async (req) => {
@@ -257,7 +295,7 @@ export function createAPI(
   app.post('/api/nota/runs', async (req, reply) => {
     const { text, wav } = submit.parse(req.body)
     // Text-only runs are trusted immediately. Hardware always requires a recording and review.
-    const owner = await auth(req, !!wav)
+    const source = await identify(req, !!wav)
     const key = z.string().uuid().parse(req.headers['idempotency-key'])
     const audio = wav === undefined ? undefined : Buffer.from(wav, 'base64')
     if (audio && !validWav(audio)) throw new HttpError(400, '需要 10 秒以内的单声道 16 kHz PCM16 WAV')
@@ -265,7 +303,7 @@ export function createAPI(
     const mode = processing(engine)
     if (req.headers['x-nota-mode'] && req.headers['x-nota-mode'] !== mode)
       throw new HttpError(409, '处理模式已更改，请刷新或重连后重新核对')
-    const result = await admit(pool, owner, key, text, audio, mode)
+    const result = await admit(pool, source, key, text, audio, mode)
     return reply.code(['queued', 'running'].includes(result.state) ? 202 : 200).send(result)
   })
   app.get('/api/nota/runs/:id', async (req) =>
@@ -310,11 +348,21 @@ export function createAPI(
       return decide(pool, owner, params.parse(req.params).id, action)
     })
   }
+  app.post('/api/nota/todos/:id/reminder', async (req) => {
+    const user = await identify(req)
+    const { takeover } = z
+      .object({ takeover: z.boolean().default(false) })
+      .strict()
+      .parse(req.body)
+    return claimReminder(pool, user, params.parse(req.params).id, takeover)
+  })
   app.patch('/api/nota/todos/:id', async (req) => {
     const owner = await auth(req)
     const { done } = z.object({ done: z.boolean() }).strict().parse(req.body)
     const { rows } = await pool.query(
-      'UPDATE nota_todos t SET done=$3 FROM nota_runs r WHERE r.id=t.run AND r.owner=$1 AND t.id=$2 RETURNING t.*',
+      `UPDATE nota_todos t SET done=$3,notification_device_id=CASE WHEN $3 THEN NULL ELSE notification_device_id END
+       FROM nota_runs r WHERE r.id=t.run AND r.owner=$1 AND t.id=$2
+       RETURNING t.id,t.run,t.title,t.done,t.created,t.remind_at`,
       [owner, params.parse(req.params).id, done],
     )
     if (!rows.length) throw new HttpError(404, '找不到待办')

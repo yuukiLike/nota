@@ -15,9 +15,11 @@ pnpm dev
 
 **Free 额度** 每个账号每天 10 次，所有设备共享，上海时间零点重置。运行 `pnpm proof` 验证[并发与重试](docs/quota.md)。
 
+**多设备** 在「设备与声纹」分别配对、命名[硬件](docs/atoms.md)和[手机](docs/mobile.md)。在「对话记录」按来源查看仓库、货车等设备的记录。解绑保留历史，每条提醒可指定一部 iPhone。
+
 ## 架构与取舍
 
-网页和手机通过 Fastify 提交任务。[Vercel AI SDK](packages/agent/run.ts) 驱动工具调用，服务端校验权限、原话与时间。待办和提醒经本人确认后保存，iOS 在本机安排通知。PostgreSQL 用事务管理队列和额度，省去独立队列服务。
+网页、手机和硬件桥接通过 Fastify 提交任务。[Vercel AI SDK](packages/agent/run.ts) 驱动工具调用，服务端校验权限、原话与时间。待办和提醒经本人确认后保存，iOS 在本机安排通知。PostgreSQL 用事务管理队列和额度，提交后通知各服务实例，网页通过 SSE、手机通过前台长轮询获取变更。
 
 ## 项目结构
 

@@ -61,6 +61,35 @@ CREATE TABLE IF NOT EXISTS nota_devices (
   expires timestamptz NOT NULL DEFAULT clock_timestamp() + interval '30 days'
 );
 CREATE INDEX IF NOT EXISTS nota_device_owner ON nota_devices(owner);
+
+-- A board may be transferred. Its activation date survives, but its account-local
+-- name and all recordings remain with the original binding.
+CREATE TABLE IF NOT EXISTS nota_hardware (
+  board_id text PRIMARY KEY,
+  board text NOT NULL CHECK (board IN ('atoms3','atoms3r')),
+  first_activated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+INSERT INTO nota_hardware(board_id,board,first_activated_at)
+  SELECT board_id,CASE WHEN label LIKE 'ATOMS3R · %' THEN 'atoms3r' ELSE 'atoms3' END,created
+  FROM nota_devices WHERE board_id IS NOT NULL AND kind='atom'
+  ON CONFLICT(board_id) DO NOTHING;
+ALTER TABLE nota_devices ADD COLUMN IF NOT EXISTS last_seen timestamptz;
+ALTER TABLE nota_devices ADD COLUMN IF NOT EXISTS revoked_at timestamptz;
+ALTER TABLE nota_runs ADD COLUMN IF NOT EXISTS device_id uuid REFERENCES nota_devices(id);
+-- Legacy submissions have no reliable source. Do not relabel them as web.
+ALTER TABLE nota_runs ADD COLUMN IF NOT EXISTS source_kind text CHECK (source_kind IN ('atom','mobile','web'));
+CREATE INDEX IF NOT EXISTS nota_run_source ON nota_runs(owner,device_id,serial DESC);
+ALTER TABLE nota_todos ADD COLUMN IF NOT EXISTS notification_device_id uuid REFERENCES nota_devices(id);
+CREATE INDEX IF NOT EXISTS nota_notification_owner ON nota_todos(notification_device_id)
+  WHERE notification_device_id IS NOT NULL;
+
+CREATE OR REPLACE VIEW nota_device_sources AS
+  SELECT d.id,d.owner,d.kind,d.revoked_at,d.expires,
+         CASE WHEN d.kind='mobile' OR EXISTS (
+           SELECT FROM nota_devices other
+           WHERE other.owner=d.owner AND other.id<>d.id AND other.label=d.label
+         ) THEN d.label || ' · ' || right(d.id::text, 6) ELSE d.label END AS label
+  FROM nota_devices d;
 CREATE TABLE IF NOT EXISTS nota_voiceprints (
   owner text PRIMARY KEY REFERENCES nota_accounts,
   template bytea NOT NULL,

@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit && pnpm --filter @nota/mobile typecheck",
     "test": "tsx --test tests/*.test.ts",
     "test:agent": "tsx tests/agent-lesson.ts",
-    "test:web": "tsx tests/browser.ts",
+    "test:web": "tsx tests/browser.ts && tsx tests/multi-device-web.ts",
     "proof": "tsx tests/quota.ts",
     "check": "pnpm typecheck && pnpm test && pnpm build && pnpm smoke && pnpm proof && pnpm test:web",
     "format": "prettier --write apps examples packages tests scripts firmware/cli.ts",

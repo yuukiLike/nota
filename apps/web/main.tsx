@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useReducer, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Workflow,
@@ -72,6 +72,11 @@ function App() {
   const [config, setConfig] = useState<Config>()
   const [data, setData] = useState<State>()
   const [error, setError] = useState('')
+  const [syncError, setSyncError] = useState('')
+  const [revision, refresh] = useReducer((n: number) => n + 1, 0)
+  const currentOwner = useRef<string | undefined>(undefined)
+  const stateRead = useRef<AbortController | undefined>(undefined)
+  const sessions = useRef<BroadcastChannel | undefined>(undefined)
   const [devices, setDevices] = useState(false)
   const [voice, setVoice] = useState<Voice>()
   useEffect(() => {
@@ -90,33 +95,50 @@ function App() {
   const [profile, setProfile] = useState(false)
   const [draft, setDraft] = useState('')
   const [loginForm, setLoginForm] = useState(false)
-  const refresh = async () => {
-    const next = await request<State>('state')
-    if (data && next.owner !== data.owner) {
-      setDraft('')
-      setDevices(false)
-      setProfile(false)
-    }
-    setData(next)
+  function resetWorkspace() {
+    currentOwner.current = undefined
+    setData(undefined)
+    setDraft('')
+    setDevices(false)
+    setProfile(false)
+    setVoice(undefined)
+    setError('')
+    setSyncError('')
   }
+  function reloadSession() {
+    // Tabs share an HttpOnly cookie. Hide old content even if the next read fails.
+    stateRead.current?.abort()
+    resetWorkspace()
+    setLoginForm(false)
+    refresh()
+  }
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel('nota-session')
+    sessions.current = channel
+    channel.onmessage = ({ data }) => {
+      if (data === 'changed') reloadSession()
+    }
+    return () => {
+      channel.close()
+      sessions.current = undefined
+    }
+  }, [])
   async function login(id: string, password = '') {
     await request('session', { id, password })
-    setDraft('')
     if (data) location.hash = 'notes'
-    setProfile(false)
-    setLoginForm(false)
-    await refresh()
+    sessions.current?.postMessage('changed')
+    reloadSession()
   }
   async function perform(task: () => Promise<void>) {
     setError('')
     try {
       await task()
     } catch (e) {
-      if (e instanceof Failure && e.status === 401 && data) {
-        setData(undefined)
-        setDevices(false)
+      if (currentOwner.current !== data?.owner) return
+      if (e instanceof Failure && e.status === 401) {
+        resetWorkspace()
         setLoginForm(true)
-        setProfile(false)
       }
       setError(message(e))
     }
@@ -125,25 +147,65 @@ function App() {
     perform(async () => {
       const config = await request<Config>('config')
       setConfig(config)
-      if (config.signedIn) await refresh()
+      if (config.signedIn) refresh()
       else if (config.demo.length) await login(config.demo[0])
       else setLoginForm(true)
     })
   }, [])
   useEffect(() => {
-    if (!data) return
-    const waiting = data.runs.some((r) => r.state === 'running' || r.state === 'queued')
-    const timer = setTimeout(() => perform(refresh), waiting ? 500 : 30000)
-    const focus = () => perform(refresh)
-    window.addEventListener('focus', focus)
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener('focus', focus)
+    if (!revision || loginForm) return
+    const abort = new AbortController()
+    stateRead.current = abort
+    let timer: ReturnType<typeof setTimeout>
+    async function load() {
+      try {
+        const next = await request<State>('state', undefined, { signal: abort.signal })
+        if (abort.signal.aborted) return
+        if (currentOwner.current !== next.owner) resetWorkspace()
+        currentOwner.current = next.owner
+        setData(next)
+        setSyncError('')
+        const waiting = next.runs.some((r) => r.state === 'running' || r.state === 'queued')
+        timer = setTimeout(refresh, waiting ? 500 : 30000)
+      } catch (e) {
+        if (abort.signal.aborted) return
+        if (e instanceof Failure && e.status === 401) {
+          resetWorkspace()
+          setLoginForm(true)
+        } else {
+          timer = setTimeout(refresh, 5000)
+        }
+        setSyncError(message(e))
+      }
     }
-  }, [data])
-  const alert = error && (
+    void load()
+    return () => {
+      abort.abort()
+      clearTimeout(timer)
+    }
+  }, [revision, loginForm])
+  useEffect(() => {
+    if (!data) return
+    const events = typeof EventSource !== 'undefined' && new EventSource('/api/nota/events')
+    if (events) {
+      events.onmessage = ({ data }) => {
+        // A fresh connection may have missed changes since the last snapshot.
+        if (data === 'sync' || data === 'ready') refresh()
+      }
+      // Revoking a session ends its stream without a final authenticated message.
+      events.onerror = () => {
+        if (events.readyState === EventSource.CONNECTING) refresh()
+      }
+    }
+    window.addEventListener('focus', refresh)
+    return () => {
+      if (events) events.close()
+      window.removeEventListener('focus', refresh)
+    }
+  }, [data?.owner])
+  const alert = (error || syncError) && (
     <div role="alert" className="error">
-      {error}
+      {error || syncError}
     </div>
   )
   if (loginForm)
@@ -174,7 +236,7 @@ function App() {
         </main>
       </div>
     )
-  if (!data || !config) return <p className="loading">{error || '正在打开 Nota…'}</p>
+  if (!data || !config) return <p className="loading">{error || syncError || '正在打开 Nota…'}</p>
   const studio = inStudio(hash)
   const tasks = hash === '#todos'
   const conversations = hash === '#history'
@@ -188,7 +250,7 @@ function App() {
   const update = (url: string, body = {}, method = 'POST') =>
     perform(async () => {
       await request(url, body, { method, headers: { 'X-Nota-Account': encodeURIComponent(data.owner) } })
-      await refresh()
+      refresh()
     })
   const voiceOwner = voice?.enabled && voice.enrolled ? data.owner : undefined
   const act = (id: string, route: string) =>
@@ -259,7 +321,9 @@ function App() {
             owner={data.owner}
             used={data.used}
             draft={draft}
-            setDraft={setDraft}
+            setDraft={(value) => {
+              if (currentOwner.current === data.owner) setDraft(value)
+            }}
             onSent={refresh}
           />
           {!data.runs.length ? (
@@ -304,7 +368,7 @@ function App() {
         </div>
         {tasks && (
           <section className="paper todos">
-            {data.todos.some((t) => t.remind_at && Date.parse(t.remind_at) > Date.now()) && (
+            {data.todos.some((t) => !t.done && t.remind_at && Date.parse(t.remind_at) > Date.now()) && (
               <p className="sub reminder-hint">{reminderHint}</p>
             )}
             {!data.todos.length ? (
@@ -334,9 +398,15 @@ function App() {
                     onClick={() => update('nota/todos/' + t.id, { done: !t.done }, 'PATCH')}
                   >
                     {t.done ? <CheckCircle2 /> : <Circle />}
-                    <span>
-                      {t.title}
+                    <span className="todo-text">
+                      <span>{t.title}</span>
                       {t.remind_at && <ReminderTime at={t.remind_at} />}
+                      {!t.done && t.remind_at && Date.parse(t.remind_at) > Date.now() && (
+                        <small>
+                          {t.notification === 'other' ? '已指定手机提醒' : '尚未指定提醒手机'}
+                        </small>
+                      )}
+                      {t.source && <small>来自 {t.source.label}</small>}
                     </span>
                     {!t.remind_at && <small>{time(t.created)}</small>}
                   </button>
@@ -352,14 +422,17 @@ function App() {
       {devices && (
         <Devices
           key={data.owner}
-          owner={data.owner}
+          account={data}
+          refresh={refresh}
           demo={!!config.demo.length}
           mobileUrl={config.mobileUrl}
           close={() => {
             setDevices(false)
-            void perform(refresh)
+            refresh()
           }}
-          updateVoice={setVoice}
+          updateVoice={(value) => {
+            if (currentOwner.current === data.owner) setVoice(value)
+          }}
         />
       )}
       {profile && (
@@ -373,7 +446,8 @@ function App() {
               <span className="tag ok">Free</span>
             </div>
             <p className="sub">
-              今天已使用 {data.used} / 10 次，上海时间零点恢复。查看记录和确认待办不消耗额度。
+              所有设备共用每日额度，今天已使用 {data.used} / 10
+              次，上海时间零点恢复。查看记录和确认待办不消耗额度。
             </p>
             <p className="sub">
               当前使用{config.model}。
@@ -418,9 +492,13 @@ function App() {
                 className="secondary"
                 onClick={() =>
                   perform(async () => {
-                    await request('session', undefined, { method: 'DELETE' })
-                    setData(undefined)
-                    setProfile(false)
+                    await request('session', undefined, {
+                      method: 'DELETE',
+                      headers: { 'X-Nota-Account': encodeURIComponent(data.owner) },
+                    })
+                    sessions.current?.postMessage('changed')
+                    stateRead.current?.abort()
+                    resetWorkspace()
                     setLoginForm(true)
                   })
                 }

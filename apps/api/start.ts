@@ -4,7 +4,7 @@ import { openDatabase, poolFor, migrate } from '@nota/database'
 import { worker, type Engine } from './worker.ts'
 import { localAsr } from '@nota/speech/asr'
 import { localVoice } from '@nota/speech/voice'
-import { accounts, createAPI } from './http.ts'
+import { accounts, checkProxyOrigins, createAPI } from './http.ts'
 
 const users = accounts()
 const config = process.env.NOTA_LIVE === '1' ? provider('B') : null
@@ -22,18 +22,21 @@ const engine: Engine = {
       : undefined,
 }
 const publicUrl = process.env.NOTA_MOBILE_ORIGIN || undefined
+const bridgeOrigin = process.env.NOTA_BRIDGE_ORIGIN || undefined
+checkProxyOrigins(publicUrl, bridgeOrigin)
 const voice = process.env.NOTA_VOICE === '1' ? localVoice() : undefined
 const db = await openDatabase()
 const pool = poolFor(db.connectionString)
 const api = createAPI(pool, engine, users, true, { voice, publicUrl })
 let mobile: ReturnType<typeof createAPI> | undefined
+let bridge: ReturnType<typeof createAPI> | undefined
 let stopWorker: ReturnType<typeof worker> | undefined
 let lab: Awaited<ReturnType<typeof startLab>> | undefined
 let closing = false
 async function close() {
   if (closing) return
   closing = true
-  await Promise.all([lab?.close(), api.close(), mobile?.close(), stopWorker?.()])
+  await Promise.all([lab?.close(), api.close(), mobile?.close(), bridge?.close(), stopWorker?.()])
   await pool.end()
   await db.stop()
 }
@@ -48,6 +51,14 @@ try {
       host: '127.0.0.1',
     })
     console.log('手机 TLS 代理上游  ' + proxy + '  ·  ' + publicUrl)
+  }
+  if (bridgeOrigin) {
+    bridge = createAPI(pool, engine, users, false, { bridgeOrigin })
+    const proxy = await bridge.listen({
+      port: Number(process.env.NOTA_BRIDGE_PORT || 3004),
+      host: '127.0.0.1',
+    })
+    console.log('ATOM TLS 代理上游  ' + proxy + '  ·  ' + bridgeOrigin)
   }
   stopWorker = worker(pool, engine)
   if (process.env.NOTA_SKIP_LAB !== '1') lab = await startLab()

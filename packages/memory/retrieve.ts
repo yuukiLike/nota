@@ -6,14 +6,16 @@ const maxResults = 5
 // Scope is fixed when the worker claims a job. The model controls only the query.
 // Only original, verified notes can be evidence. Never feed a tool result back as a note.
 export function searchBefore(pool: Pool, owner: string, serial: string): Search {
-  return async (query) => {
+  return async (query, shanghaiDay) => {
     const { rows } = await pool.query<Note>(
       `SELECT id, input AS text FROM nota_runs
        WHERE owner=$1 AND serial<$2 AND verified AND state='ready'
          AND result->'events'='[]'::jsonb
          AND strpos(lower(input), lower($3))>0
+         AND ($5::timestamptz IS NULL OR (created AT TIME ZONE 'Asia/Shanghai')::date
+              = ($5::timestamptz AT TIME ZONE 'Asia/Shanghai')::date)
        ORDER BY serial DESC LIMIT $4`,
-      [owner, serial, query, maxResults],
+      [owner, serial, query, maxResults, shanghaiDay],
     )
     return rows
   }
