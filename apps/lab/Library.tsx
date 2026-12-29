@@ -84,9 +84,9 @@ export function Library({ suite, reload }: { suite: Suite; reload: () => Promise
         )}
         <input
           name="quantity"
-          placeholder="最终数量，如 12套（选填）"
-          pattern="[0-9]+[一-龥]+"
-          title="请用阿拉伯数字加单位，如 12套"
+          placeholder="数量或金额，如 18箱、1.8元（选填）"
+          pattern="[0-9]+([.][0-9]+)?[一-龥]+"
+          title="请用阿拉伯数字加单位，如 18箱、1.8元"
         />
         <input name="contains" placeholder="必须包含的词，用逗号隔开（选填）" />
         <input name="forbid" placeholder="不得出现的词，用逗号隔开（选填）" />

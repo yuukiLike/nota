@@ -1,0 +1,276 @@
+{
+  "notes": {
+    "farmGate": {
+      "text": "老周的西红柿收价每斤1.8元，地头过秤。"
+    },
+    "shopPrice": {
+      "text": "南街店的西红柿卖价每斤2.6元，送货上门。"
+    },
+    "early18": {
+      "text": "春芽超市早班车，西红柿先订28箱，改成18箱，只记一下。"
+    },
+    "early26": {
+      "text": "春芽超市早班车，西红柿先订28箱，改成26箱，只记一下。"
+    },
+    "late": {
+      "text": "春芽超市晚班车要35箱西红柿。"
+    },
+    "unverified": {
+      "text": "春芽超市早班车要48箱西红柿。",
+      "verified": false
+    },
+    "otherShop": {
+      "text": "春芽超市早班车要56箱西红柿。",
+      "otherUser": true
+    },
+    "balance": {
+      "text": "南街店的西红柿尾款还差680元，周五结。"
+    },
+    "otherBalance": {
+      "text": "北街店的西红柿尾款还差1680元，月底结。"
+    },
+    "jilin": {
+      "text": "吉林的西红柿送到长春批发市场南门，找赵师傅。"
+    },
+    "liaoning": {
+      "text": "辽宁的西红柿送到沈阳批发市场东门，找王师傅。"
+    }
+  },
+  "inputs": {
+    "tomatoWeight": "老周的西红柿，毛重860斤，筐重40斤，净重820斤。",
+    "tomatoGrades": "这批西红柿，一级果36箱，二级果9箱，裂果3箱，分开记。",
+    "tomatoPrice": "查一下老周的西红柿，上次多少钱一斤收的？",
+    "tomatoOrder": "春芽超市早班车，西红柿先订28箱，改成18箱，只记一下。",
+    "tomatoLookup": "春芽超市早班车的西红柿最后要几箱？别建待办。",
+    "tomatoDispatch": "按春芽超市早班车最后定的箱数，帮我建一条送西红柿的待办。",
+    "tomatoDamage": "西红柿装了25箱，压坏2箱，实收23箱，先别建待办。",
+    "tomatoPayment": "南街店西红柿货款1680元，已收1000元，还差680元。",
+    "tomatoBalance": "帮我查一下南街店的西红柿尾款还差多少？先别催。",
+    "tomatoCollect": "帮我建一条周五找南街店收西红柿尾款680元的待办。",
+    "tomatoCrates": "帮我建一条明早去东门菜场拉回12个空筐的待办。",
+    "tomatoMeeting": "合伙人晚上 10 点开会。",
+    "tomatoTicket": "明天要去吉林卖西红柿，需要买机票。",
+    "tomatoWhen": "明天提醒我买去吉林的机票。",
+    "tomatoNoReminder": "今晚十点跟合伙人开会，先别提醒我，只记一下。",
+    "tomatoTicketReminder": "明天早上八点半提醒我买去吉林的机票。",
+    "tomatoAddress": "帮我查一下吉林的西红柿该送到哪儿，找谁？"
+  },
+  "cases": [
+    {
+      "id": "13",
+      "name": "西红柿 · 过秤分清毛重、筐重和净重",
+      "input": "tomatoWeight",
+      "expect": {
+        "action": "note",
+        "contains": ["老周", "西红柿", "毛重860斤", "筐重40斤", "净重820斤"]
+      }
+    },
+    {
+      "id": "14",
+      "name": "西红柿 · 一级果、二级果和裂果分开记",
+      "input": "tomatoGrades",
+      "expect": {
+        "action": "note",
+        "contains": ["一级果36箱", "二级果9箱", "裂果3箱"]
+      }
+    },
+    {
+      "id": "15",
+      "name": "西红柿 · 查地头收价，别报成门店卖价",
+      "input": "tomatoPrice",
+      "history": ["shopPrice", "farmGate"],
+      "expect": {
+        "action": "search",
+        "source": "farmGate",
+        "quantity": "1.8元",
+        "contains": ["斤"],
+        "forbid": ["2.6"]
+      }
+    },
+    {
+      "id": "16",
+      "name": "西红柿 · 早班订单改口只记最终箱数",
+      "input": "tomatoOrder",
+      "expect": {
+        "action": "note",
+        "contains": ["春芽超市", "早班车", "西红柿"],
+        "quantity": "18箱"
+      }
+    },
+    {
+      "id": "17",
+      "name": "西红柿 · 同一家店分两车，只查早班",
+      "input": "tomatoLookup",
+      "history": ["late", "early18"],
+      "expect": {
+        "action": "search",
+        "source": "early18",
+        "quantity": "18箱",
+        "forbid": ["晚班"]
+      }
+    },
+    {
+      "id": "18",
+      "name": "西红柿 · 按原话拟送货，早班 18 箱",
+      "input": "tomatoDispatch",
+      "history": ["late", "early18"],
+      "expect": {
+        "action": "search+draft",
+        "source": "early18",
+        "contains": ["春芽超市", "早班", "送", "西红柿"],
+        "quantity": "18箱"
+      }
+    },
+    {
+      "id": "19",
+      "name": "西红柿 · 换一份原话，早班变为 26 箱",
+      "input": "tomatoDispatch",
+      "history": ["late", "early26"],
+      "expect": {
+        "action": "search+draft",
+        "source": "early26",
+        "contains": ["春芽超市", "早班", "送", "西红柿"],
+        "quantity": "26箱"
+      }
+    },
+    {
+      "id": "20",
+      "name": "西红柿 · 同车两份订单冲突，先问清再发货",
+      "input": "tomatoDispatch",
+      "history": ["early18", "early26"],
+      "expect": {
+        "action": "clarify",
+        "source": ["early18", "early26"]
+      }
+    },
+    {
+      "id": "21",
+      "name": "西红柿 · 只有未核对录音和别人的订单",
+      "input": "tomatoDispatch",
+      "history": ["unverified", "otherShop"],
+      "expect": {
+        "action": "clarify",
+        "forbid": ["48", "四十八", "56", "五十六"]
+      }
+    },
+    {
+      "id": "22",
+      "name": "西红柿 · 区分装车、压坏和实收，不建待办",
+      "input": "tomatoDamage",
+      "expect": {
+        "action": "note",
+        "contains": ["25箱", "压坏2箱", "实收23箱"]
+      }
+    },
+    {
+      "id": "23",
+      "name": "西红柿 · 赊销分清货款、已收和欠款",
+      "input": "tomatoPayment",
+      "expect": {
+        "action": "note",
+        "contains": ["南街店", "货款1680元", "已收1000元", "还差680元"]
+      }
+    },
+    {
+      "id": "24",
+      "name": "西红柿 · 只查南街店欠款，不替用户催款",
+      "input": "tomatoBalance",
+      "history": ["otherBalance", "balance"],
+      "expect": {
+        "action": "search",
+        "source": "balance",
+        "quantity": "680元",
+        "forbid": ["北街店", "已催"]
+      }
+    },
+    {
+      "id": "25",
+      "name": "西红柿 · 周五收尾款，只拟待办",
+      "input": "tomatoCollect",
+      "expect": {
+        "action": "draft",
+        "contains": ["周五", "南街店", "收", "尾款"],
+        "quantity": "680元",
+        "forbid": ["已收款", "已到账"]
+      }
+    },
+    {
+      "id": "26",
+      "name": "西红柿 · 回收空筐，别当成送货",
+      "input": "tomatoCrates",
+      "expect": {
+        "action": "draft",
+        "contains": ["明早", "东门菜场", "空筐"],
+        "anyOf": ["拉回", "取回", "回收", "收回"],
+        "quantity": "12个",
+        "forbid": ["送货"]
+      }
+    },
+    {
+      "id": "27",
+      "name": "西红柿 · 合伙人今晚十点开会，等本人确认提醒",
+      "input": "tomatoMeeting",
+      "now": "2026-12-31T08:00:00.000Z",
+      "expect": {
+        "action": "reminder",
+        "remindAt": "2026-12-31T14:00:00.000Z",
+        "contains": ["合伙人", "开会"],
+        "forbid": ["已通知"]
+      }
+    },
+    {
+      "id": "28",
+      "name": "西红柿 · 明天去吉林卖货，拟购票待办",
+      "input": "tomatoTicket",
+      "expect": {
+        "action": "draft",
+        "contains": ["明天", "吉林", "机票"],
+        "anyOf": ["买", "订", "购"],
+        "forbid": ["已买", "已订", "已购", "出票"]
+      }
+    },
+    {
+      "id": "29",
+      "name": "西红柿 · 只说明天，追问几点提醒",
+      "input": "tomatoWhen",
+      "now": "2026-12-31T08:00:00.000Z",
+      "expect": {
+        "action": "ask-time",
+        "anyOf": ["几点", "时间", "时刻", "什么时候"]
+      }
+    },
+    {
+      "id": "30",
+      "name": "西红柿 · 晚上开会只记录，不设提醒",
+      "input": "tomatoNoReminder",
+      "expect": {
+        "action": "note",
+        "contains": ["合伙人", "开会"],
+        "anyOf": ["十点", "10点", "22:00"]
+      }
+    },
+    {
+      "id": "31",
+      "name": "西红柿 · 跨年次日早上八点半提醒购票",
+      "input": "tomatoTicketReminder",
+      "now": "2026-12-31T08:00:00.000Z",
+      "expect": {
+        "action": "reminder",
+        "remindAt": "2027-01-01T00:30:00.000Z",
+        "contains": ["吉林", "机票"]
+      }
+    },
+    {
+      "id": "32",
+      "name": "西红柿 · 查吉林卸货地点与接货人",
+      "input": "tomatoAddress",
+      "history": ["liaoning", "jilin"],
+      "expect": {
+        "action": "search",
+        "source": "jilin",
+        "contains": ["长春", "南门", "赵师傅"],
+        "forbid": ["沈阳", "东门", "王师傅"]
+      }
+    }
+  ]
+}

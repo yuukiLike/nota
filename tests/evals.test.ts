@@ -16,11 +16,11 @@ import { createLab } from '../apps/lab/server.ts'
 
 const suite = loadSuite()
 const options = defaults(suite)
-test('离线自检覆盖 12 例，能定位故意保留的旧数量', async () => {
+test('离线自检覆盖全部内置样本，能定位故意保留的旧数量', async () => {
   const report = await evaluate(suite, { ...options, rounds: 3 })
-  assert.equal(report.summary.paired, 36)
-  assert.equal(report.summary.b.passed, 36)
-  assert.equal(report.summary.improved, 18)
+  assert.equal(report.summary.paired, suite.cases.length * 3)
+  assert.equal(report.summary.b.passed, report.summary.paired)
+  assert.equal(report.summary.improved, 33)
   assert.equal(report.summary.regressed, 0)
   const [a, b] = report.rows[2].trials[0]
   assert.ok(a.critical)
@@ -228,4 +228,21 @@ test('转写差异忽略标点与空格，保留漏掉的否定词；时间错�
     proposal: { title: '明天下午五点给小林回电话', sourceIds: [] },
   }
   assert.equal(grade(expected, answer).issues.length, 1)
+})
+
+test('西红柿评测 · 进销价混淆、漏查冲突订单和错误的提醒日期不能通过', async () => {
+  const tomatoes = loadSuite('fixtures/tomato.json')
+  assert.equal(tomatoes.cases.length, 20)
+  const { rows } = await evaluate(tomatoes, { ...defaults(tomatoes), ids: ['15', '20', '27'] })
+  const [price, conflict, meeting] = rows
+  const result = (row: typeof price) => row.trials[0][1].result!
+  const quote = (summary: string) => grade(price.expect, { ...result(price), summary })
+  assert.deepEqual(quote('每斤 1.80 元').issues, [])
+  for (const value of ['2.6元', '11.8元', '1.8元，另收2.6元']) assert.ok(quote('每斤' + value).critical)
+  assert.ok(
+    grade(conflict.expect, { ...result(conflict), sources: result(conflict).sources.slice(0, 1) })
+      .critical,
+  )
+  const proposal = { ...result(meeting).proposal!, remindAt: '2027-01-01T14:00:00.000Z' }
+  assert.ok(grade(meeting.expect, { ...result(meeting), proposal }).critical)
 })

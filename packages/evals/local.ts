@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { validWav } from '@nota/speech/audio'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Suite } from './suite.ts'
+import { quantity, type Suite } from './suite.ts'
 
 export const dataRoot = () =>
   process.env.NOTA_LAB_DATA || fileURLToPath(new URL('../../', import.meta.url))
@@ -19,7 +19,7 @@ export const privateSample = z
     quantity: z
       .string()
       .trim()
-      .regex(/^(\d+\p{Script=Han}+)?$/u),
+      .pipe(z.union([quantity, z.literal('')])),
     contains: z.array(z.string().trim().min(1).max(80)).max(30),
     forbid: z.array(z.string().trim().min(1).max(80)).max(30),
     wav: z

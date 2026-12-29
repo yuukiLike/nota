@@ -1,16 +1,27 @@
 // Generate synthetic fixtures locally. No microphone, speaker or network is used.
-import { readFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { loadSuite } from '@nota/evals/suite'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const scratch = mkdtempSync(join(tmpdir(), 'nota-speech-'))
 try {
-  const { inputs } = JSON.parse(readFileSync('fixtures/suite.json', 'utf8'))
+  const { inputs } = loadSuite(process.argv[2])
   mkdirSync('fixtures/audio', { recursive: true })
-  const temp = join(scratch, 'voice.aiff')
+  const temp = join(scratch, 'voice.wav')
   for (const [id, text] of Object.entries(inputs)) {
-    execFileSync('say', ['-v', 'Tingting', '-r', '195', '-o', temp, text])
+    execFileSync('say', [
+      '-v',
+      'Tingting',
+      '-r',
+      '195',
+      '--file-format=WAVE',
+      '--data-format=LEI16@16000',
+      '-o',
+      temp,
+      text,
+    ])
     execFileSync('ffmpeg', [
       '-v',
       'error',

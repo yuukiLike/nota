@@ -84,6 +84,7 @@ async function attempt(suite: Suite, row: Row, variant: Variant): Promise<Attemp
       variant.system,
       variant.model,
       makeSearch(suite, row),
+      { now: row.now ? new Date(row.now) : undefined },
     )
     return { result, ms: elapsed(), ...grade(row.expect, result) }
   } catch (error) {
