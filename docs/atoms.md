@@ -16,7 +16,7 @@
 
 ## 首装、升级与回退
 
-先停桥接和串口监视器，断开无关设备。**写入会覆盖固件，不会自动备份。** 原厂或下载模式无法自动识别板型，务必核对实物、端口并备份原固件和数据。安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 或 PlatformIO，首次构建预留约 3 GB。
+先停桥接和串口监视器，断开无关设备。**写入会覆盖固件，不会自动备份。** 原厂或下载模式无法自动识别板型，务必核对实物、端口并备份原固件和数据。安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)（CI 使用 0.9.30），首次构建预留约 3 GB。工具按 [uv.lock](../firmware/uv.lock) 和 [平台配置](../firmware/platformio.ini) 安装，锁文件与声明不符时停止。
 
 ```sh
 BOARD=atoms3r                  # AtomS3 用 atoms3

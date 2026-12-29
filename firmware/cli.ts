@@ -23,16 +23,20 @@ const version = readFileSync(new URL('./src/version.h', import.meta.url), 'utf8'
 )?.[1]
 if (!version) throw Error('未找到固件版本')
 
+function runTool(...args: string[]) {
+  const result = spawnSync('uv', ['run', '--locked', ...args], {
+    cwd: import.meta.dirname,
+    stdio: 'inherit',
+  })
+  if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT')
+    throw Error('请先安装 uv，详见 docs/atoms.md')
+  if (result.error || result.status !== 0) throw Error(args[0] + ' 执行失败，请查看上方日志')
+}
+
 function pio(board: Board, path?: string) {
   const args = ['run', '-e', board]
   if (path) args.push('-t', 'upload', '--upload-port', path)
-  const options = { cwd: import.meta.dirname, stdio: 'inherit' } as const
-  let result = spawnSync('uvx', ['--from', 'platformio==6.1.18', 'pio', ...args], options)
-  if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT')
-    result = spawnSync('pio', args, options)
-  if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT')
-    throw Error('请先安装 uv 或 PlatformIO Core')
-  if (result.error || result.status !== 0) throw Error('PlatformIO 执行失败，请查看上方日志')
+  runTool('pio', ...args)
   const binary = readFileSync(new URL('./.pio/build/' + board + '/firmware.bin', import.meta.url))
   console.log(board, version, 'firmware.bin SHA-256', createHash('sha256').update(binary).digest('hex'))
 }

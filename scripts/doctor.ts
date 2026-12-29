@@ -49,10 +49,7 @@ try {
   fail('转写', (e as Error).message)
 }
 report('Suno', '按需授权 · pnpm suno connect')
-report(
-  '固件构建',
-  installed('uvx') || installed('pio') ? '可用 · pnpm firmware build' : '可选 · 需要 uv 或 PlatformIO',
-)
+report('固件构建', installed('uv') ? '可用 · pnpm firmware build' : '可选 · 需要 uv')
 report(
   '电脑麦克风',
   process.platform === 'darwin' && installed('ffmpeg', '-version')

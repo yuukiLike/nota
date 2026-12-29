@@ -27,5 +27,5 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm check
       - run: pnpm build:mobile
-      - run: pipx install platformio==6.1.18
+      - run: pipx install uv==0.9.30
       - run: pnpm firmware build
