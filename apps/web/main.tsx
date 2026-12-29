@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  Workflow,
   Smartphone,
   BookOpen,
   Check,
@@ -28,6 +29,7 @@ import Devices, { CompareVoice, type Voice } from './Devices.tsx'
 import Composer from './Composer.tsx'
 import '@nota/ui/style.css'
 import './web.css'
+import Studio, { inStudio } from './studio/Studio.tsx'
 
 type Config = {
   localAsr: boolean
@@ -185,6 +187,12 @@ function RunItem({
 }
 
 function App() {
+  const [hash, setHash] = useState(location.hash)
+  useEffect(() => {
+    const change = () => setHash(location.hash)
+    window.addEventListener('hashchange', change)
+    return () => window.removeEventListener('hashchange', change)
+  }, [])
   const [config, setConfig] = useState<Config>()
   const [data, setData] = useState<State>()
   const [error, setError] = useState('')
@@ -294,6 +302,7 @@ function App() {
       </main>
     )
   if (!data || !config) return <p className="loading">{error || '正在打开 Nota…'}</p>
+  if (inStudio(hash)) return <Studio key={data.owner} hash={hash} state={data} model={config.model} />
   const tasks = page === 'todos'
   const openTodos = data.todos.filter((t) => !t.done).length
   const notes = data.runs.filter((r) => {
@@ -324,6 +333,10 @@ function App() {
             <button className={tasks ? 'active' : ''} onClick={() => setPage('todos')}>
               <SquareCheckBig />
               待办{openTodos > 0 && <span>{openTodos}</span>}
+            </button>
+            <button aria-label="工作台" onClick={() => (location.hash = 'studio')}>
+              <Workflow />
+              <div className="desktop">工作台</div>
             </button>
           </nav>
           <button className="account" onClick={() => setProfile(true)} aria-label="账户设置">

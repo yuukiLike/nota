@@ -100,11 +100,13 @@ export function chatModel(config: Config): Model {
         ...(config.model === 'MiniMax-M4' ? { parallel_tool_calls: false } : {}),
       }
     : { temperature: 0, max_tokens: 512 }
-  return async (messages) => {
+  return async (messages, allowed) => {
+    const available = tools.filter((t) => !allowed || allowed.includes(t.function.name))
+    const functions = available.length ? { tools: available, tool_choice: 'auto' } : {}
     const raw = await send(
       config,
       '/chat/completions',
-      JSON.stringify({ messages, tools, model: config.model, tool_choice: 'auto', ...options }),
+      JSON.stringify({ messages, model: config.model, ...functions, ...options }),
     )
     if (raw?.error || raw?.base_resp?.status_code) throw new ServiceError('模型服务拒绝了请求')
     const parsed = reply.safeParse(raw)

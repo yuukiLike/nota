@@ -9,6 +9,7 @@ import type { Pool } from 'pg'
 import { admit, decide, digest, getRun, HttpError, state } from './ledger.ts'
 import { checkOwner, credentials, registerDevices, throttle } from './devices.ts'
 import { registerVoice, type VoiceEngine } from './voice.ts'
+import { registerStudio } from './studio.ts'
 import { processing, type Engine } from './worker.ts'
 
 export const demoUsers = { 林舟: '', 小北: '' }
@@ -135,6 +136,7 @@ export function createAPI(
     mobileOrigin,
     demo ? [] : Object.keys(demoUsers),
   )
+  if (!mobileOrigin) registerStudio(app, pool, browser, engine.system)
   if (!mobileOrigin) registerVoice(app, pool, browser, demo ? undefined : options.voice)
   app.get('/api/config', async (req) => ({
     mobileUrl: options.publicUrl,

@@ -3,6 +3,7 @@ export { wavHeader } from './wav.ts'
 import type { Result } from '../agent/types.ts'
 
 export type Run = {
+  agent_name?: string | null
   id: string
   input: string
   created: string

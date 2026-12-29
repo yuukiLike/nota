@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { createHash } from 'node:crypto'
+import { selectedAgent } from './profile.ts'
 import { transaction } from './postgres.ts'
 
 export class HttpError extends Error {
@@ -23,7 +24,7 @@ export async function admit(
   const fingerprint = digest(JSON.stringify([input, audio?.toString('base64')]))
   return transaction(pool, async (c) => {
     // At READ COMMITTED the statement after this lock sees the previous owner's commit.
-    await c.query('SELECT id FROM nota_accounts WHERE id=$1 FOR UPDATE', [owner])
+    const account = await c.query('SELECT studio FROM nota_accounts WHERE id=$1 FOR UPDATE', [owner])
     const prior = (
       await c.query('SELECT id,fingerprint,state FROM nota_runs WHERE owner=$1 AND request_key=$2', [
         owner,
@@ -38,18 +39,18 @@ export async function admit(
       'WITH billing AS (SELECT ' +
         today +
         ' AS day) ' +
-        'INSERT INTO nota_runs(owner,request_key,fingerprint,bill_day,slot,input,audio,verified,processing) ' +
-        'SELECT $1,$2,$3,day,n,$4,$5,$6,$7 FROM billing,generate_series(1,10) AS s(n) ' +
+        'INSERT INTO nota_runs(owner,request_key,fingerprint,bill_day,slot,input,audio,verified,processing,agent) ' +
+        'SELECT $1,$2,$3,day,n,$4,$5,$6,$7,$8 FROM billing,generate_series(1,10) AS s(n) ' +
         "WHERE NOT EXISTS (SELECT FROM nota_runs WHERE owner=$1 AND bill_day=day AND slot=n AND state<>'failed') " +
         'ORDER BY n LIMIT 1 RETURNING id,state',
-      [owner, key, fingerprint, input, audio, !audio, processing],
+      [owner, key, fingerprint, input, audio, !audio, processing, selectedAgent(account.rows[0].studio)],
     )
     if (!result.rowCount) throw new HttpError(429, '今日 10 次已用完，上海时间零点恢复')
     return { ...result.rows[0], replay: false }
   })
 }
 const fields =
-  'id,input,created,state,result,failure,verified,audio IS NOT NULL AS audio,expires,' +
+  "id,input,created,state,result,failure,verified,audio IS NOT NULL AS audio,expires,agent->>'name' AS agent_name," +
   "CASE WHEN proposal='pending' AND expires<=clock_timestamp() THEN 'expired' ELSE proposal END AS proposal"
 export async function getRun(pool: Pool, owner: string, id: string) {
   const row = (

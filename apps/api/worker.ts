@@ -1,3 +1,4 @@
+import type { Profile } from '../../packages/agent/catalog.ts'
 import type { Pool } from 'pg'
 import { InvalidOutput, ServiceError, runAgent, type Model, type Result } from '@nota/agent'
 
@@ -20,6 +21,7 @@ export type Job = {
   id: string
   owner: string
   input: string
+  agent: Profile | null
   generation: number
   processing: string
   serial: string
@@ -36,7 +38,7 @@ export async function claim(pool: Pool): Promise<Job | undefined> {
         "(state='running' AND generation<2 AND lease_until<=clock_timestamp()) " +
         'ORDER BY serial LIMIT 1 FOR UPDATE SKIP LOCKED) ' +
         "UPDATE nota_runs r SET state='running',generation=generation+1,lease_until=clock_timestamp()+interval '120 seconds' " +
-        'FROM next WHERE r.id=next.id RETURNING r.id,r.owner,r.input,r.audio,r.generation,r.serial,r.processing',
+        'FROM next WHERE r.id=next.id RETURNING r.id,r.owner,r.input,r.audio,r.generation,r.serial,r.processing,r.agent',
     )
   ).rows[0]
 }
@@ -75,14 +77,20 @@ export async function step(pool: Pool, engine: Engine) {
       )
       if (!saved.rowCount) return true
     }
-    result = await runAgent(job.input, engine.system, engine.model, async (query) => {
-      const rows = await pool.query(
-        "SELECT id,input AS text FROM nota_runs WHERE owner=$1 AND serial<$2 AND verified AND state='ready' " +
-          "AND result->'events'='[]'::jsonb AND strpos(lower(input),lower($3))>0 ORDER BY serial DESC LIMIT 5",
-        [job.owner, job.serial, query],
-      )
-      return rows.rows
-    })
+    result = await runAgent(
+      job.input,
+      job.agent?.prompt ?? engine.system,
+      engine.model,
+      async (query) => {
+        const rows = await pool.query(
+          "SELECT id,input AS text FROM nota_runs WHERE owner=$1 AND serial<$2 AND verified AND state='ready' " +
+            "AND result->'events'='[]'::jsonb AND strpos(lower(input),lower($3))>0 ORDER BY serial DESC LIMIT 5",
+          [job.owner, job.serial, query],
+        )
+        return rows.rows
+      },
+      job.agent ?? undefined,
+    )
   } catch (err) {
     await finish(
       pool,

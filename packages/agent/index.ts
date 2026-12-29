@@ -1,6 +1,7 @@
 import type { Note, Event, Result } from './types.ts'
 export type { Note, Event, Result } from './types.ts'
 import { z } from 'zod'
+import { noteTools } from './catalog.ts'
 import { readFileSync } from 'node:fs'
 
 export const prompt = (name: 'baseline' | 'candidate') =>
@@ -15,7 +16,10 @@ export type Message = {
   tool_call_id?: string
   tool_calls?: Call[]
 }
-export type Model = (messages: Message[]) => Promise<{
+export type Model = (
+  messages: Message[],
+  allowed?: string[],
+) => Promise<{
   message: { content?: string | null; reasoning_content?: string | null; tool_calls?: Call[] }
   tokens?: number
 }>
@@ -32,32 +36,19 @@ const schemas = {
     })
     .strict(),
 }
-function tool(name: string, description: string, properties: Record<string, unknown>) {
-  return {
-    type: 'function',
-    function: {
-      name,
-      description,
-      parameters: {
-        type: 'object',
-        properties,
-        required: Object.keys(properties),
-        additionalProperties: false,
-      },
+export const tools = noteTools.map(({ id, description, properties }) => ({
+  type: 'function',
+  function: {
+    name: id,
+    description,
+    parameters: {
+      type: 'object',
+      properties,
+      required: Object.keys(properties),
+      additionalProperties: false,
     },
-  }
-}
-export const tools = [
-  tool('search_notes', '检索本人已核对的历史原话。按简短项目名查询。', { query: { type: 'string' } }),
-  tool('create_todo', '向用户提议一条待确认的站内待办，不会直接写入。', {
-    title: { type: 'string' },
-    source_ids: {
-      type: 'array',
-      items: { type: 'string' },
-      description: '引用本次检索得到的记录 ID，直接拟建用空数组',
-    },
-  }),
-]
+  },
+}))
 
 // No expected answers or unchecked history enter the model context.
 export async function runAgent(
@@ -65,6 +56,7 @@ export async function runAgent(
   system: string,
   ask: Model,
   search: Search,
+  policy?: { tools: string[]; rounds: number },
 ): Promise<Result> {
   const messages: Message[] = [
     { role: 'system', content: system },
@@ -73,8 +65,8 @@ export async function runAgent(
   const events: Event[] = []
   const found = new Map<string, Note>()
   let tokens: number | null = 0
-  for (let calls = 1; calls <= 3; calls++) {
-    const turn = await ask(messages)
+  for (let calls = 1; calls <= Math.min(policy?.rounds ?? 3, 3); calls++) {
+    const turn = await ask(messages, policy?.tools)
     tokens = tokens !== null && turn.tokens !== undefined ? tokens + turn.tokens : null
     const { content, tool_calls: actions = [] } = turn.message
     const trace = { tokens, calls, events, sources: [...found.values()] }
@@ -84,6 +76,9 @@ export async function runAgent(
     }
     if (actions.length !== 1) throw new InvalidOutput('同一轮请求了多个工具')
     const action = actions[0]
+    if (policy && !policy.tools.includes(action.function.name)) {
+      throw new InvalidOutput('此 Agent 未授权该工具')
+    }
     let args: unknown
     try {
       args = JSON.parse(action.function.arguments)

@@ -68,3 +68,7 @@ CREATE TABLE IF NOT EXISTS nota_voiceprints (
 
 -- Pre-migration work has no recorded consent for external processing.
 ALTER TABLE nota_runs ADD COLUMN IF NOT EXISTS processing text NOT NULL DEFAULT 'offline/manual';
+
+-- A queued run keeps the agent and permissions selected at submission.
+ALTER TABLE nota_accounts ADD COLUMN IF NOT EXISTS studio jsonb;
+ALTER TABLE nota_runs ADD COLUMN IF NOT EXISTS agent jsonb;
