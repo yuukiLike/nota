@@ -7,83 +7,40 @@ import {
   Bot,
   Check,
   ChevronDown,
-  CircleCheck,
-  CircleStop,
   Crosshair,
-  Database,
   FileCheck2,
-  FileSearch,
   Layers,
-  ListChecks,
-  MessagesSquare,
   Pause,
   PencilLine,
   Play,
   RotateCcw,
-  ShieldCheck,
   SquareTerminal,
   UserRound,
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
 import { noteTools } from '../../../packages/agent/catalog.ts'
-import { examples, record, type Step, type Kind, type Exercise } from './trace.ts'
+import { examples, record, type Step, type Exercise } from './trace.ts'
 import { Modal, Reader, Source } from './Source.tsx'
+import { LoopMap } from './LoopMap.tsx'
 import './style.css'
 
-const icons: Record<Kind, LucideIcon> = {
-  start: MessagesSquare,
-  model: Bot,
-  check: ShieldCheck,
-  search: Database,
-  append: RotateCcw,
-  verify: FileSearch,
-  proposal: ListChecks,
-  answer: CircleCheck,
-  error: CircleStop,
-}
-
-function Path({ steps, index, go }: { steps: Step[]; index: number; go: (n: number) => void }) {
-  const current = useRef<HTMLButtonElement>(null)
-  useLayoutEffect(() => {
-    const node = current.current!
-    const wrapper = node.parentElement!
-    const reveal = () => {
-      wrapper.scrollLeft = node.offsetLeft - (wrapper.clientWidth - node.offsetWidth) / 2
-    }
-    reveal()
-    const observer = new ResizeObserver(reveal)
-    observer.observe(wrapper)
-    return () => observer.disconnect()
-  }, [steps, index])
+function Timeline({ steps, index, go }: { steps: Step[]; index: number; go: (n: number) => void }) {
   return (
-    <nav className="flow" aria-label="执行路径">
-      <div className="track">
-        {steps.map(({ kind, label }, i) => {
-          const Icon = icons[kind]
-          return (
-            <button
-              key={i}
-              className={'node ' + kind + (i < index ? ' done' : '')}
-              ref={i === index ? current : undefined}
-              aria-current={i === index ? 'step' : undefined}
-              aria-label={'第 ' + (i + 1) + ' 步 ' + label}
-              onClick={() => go(i)}
-            >
-              <span className="tile">
-                <Icon />
-                {i < index && (
-                  <span className="tick">
-                    <Check />
-                  </span>
-                )}
-              </span>
-              {label}
-              {i < steps.length - 1 && <span className="link" />}
-            </button>
-          )
-        })}
-      </div>
+    <nav className="track" aria-label="本次执行轨迹">
+      {steps.map(({ label, kind }, i) => (
+        <button
+          key={i}
+          className={'node ' + kind + (i < index ? ' done' : '')}
+          aria-current={i === index ? 'step' : undefined}
+          aria-label={'第 ' + (i + 1) + ' 步 ' + label}
+          title={label}
+          onClick={() => go(i)}
+        >
+          <span className="dot">{i < index ? <Check /> : i + 1}</span>
+          <span className="caption">{label}</span>
+        </button>
+      ))}
     </nav>
   )
 }
@@ -175,12 +132,11 @@ function Help({ close, read }: { close: () => void; read: () => void }) {
     <Modal label="从第一轮开始" close={close}>
       <div className="guide">
         <p>
-          你正在运行 Nota 迁移前的 <code>runAgent()</code>
-          。它重复做三件事，问模型、执行工具、把结果交回模型，直到得到答案或待办提议。
+          循环图展示模型和工具如何配合，底部时间线展示本次运行的每一步。打开「消息列表」，再点两次「模型决策」，比较两轮调用收到的消息。
         </p>
         <h3>01　看一次循环</h3>
         <p>
-          点「下一步」跟着高亮读代码。到「写回消息」时，打开「消息列表」，看看哪两条新消息让模型知道了数量。点代码行号可以查看中文讲解。
+          按左右方向键或点「下一步」。到「写回消息」时，打开「消息列表」，看看新加入了哪两条消息。点源码行号可以查看讲解。
         </p>
         <h3>02　改一条证据</h3>
         <p>
@@ -283,6 +239,7 @@ function App({ initial }: { initial: Step[] }) {
   const [overlay, open] = useState<Overlay>(linkedLine)
   const [follow, reveal] = useState(0)
   const code = useRef<HTMLDivElement>(null)
+  const detail = useRef<HTMLElement>(null)
   const step = steps[index]
   const last = index === steps.length - 1
 
@@ -339,26 +296,16 @@ function App({ initial }: { initial: Step[] }) {
   })
   return (
     <>
-      <header>
+      <header className="topbar">
         <div className="wrap brandbar">
-          <img alt="" src={new URL('./mark.svg', import.meta.url).href} width="32" height="32" />
-          <b>Nota</b>
-          <span className="slash">/</span>
-          <span className="course">Agent 入门</span>
-          <div className="spacer" />
-          <span className="offline" title="用本地规则模拟模型，不联网，不写入数据库">
-            本地模拟
-          </span>
-          <span className="vline" />
-          <button className="tool" onClick={() => popup('help')}>
-            <BookOpen />
-            学习指南
-          </button>
-        </div>
-      </header>
-      <main className="wrap">
-        <div className="intro">
-          <h1>119 行代码，读懂 Agent</h1>
+          <div className="brand">
+            <img alt="" src={new URL('./mark.svg', import.meta.url).href} width="32" height="32" />
+            <b>Nota</b>
+            <span className="slash" aria-hidden="true">
+              /
+            </span>
+            <h1>智能体的工具调用循环</h1>
+          </div>
           <div className="scenes">
             <label className="pick">
               <Layers />
@@ -389,76 +336,92 @@ function App({ initial }: { initial: Step[] }) {
               编辑输入
             </button>
           </div>
+          <button className="guide-button" onClick={() => popup('help')}>
+            <BookOpen />
+            学习指南
+          </button>
         </div>
-        <Path steps={steps} index={index} go={go} />
+      </header>
+      <main className="wrap bench">
         <div className="workspace">
-          <section className="detail" aria-label="步骤解读">
-            <div className="transport">
-              <span className="count">
-                步骤 <b>{two(index + 1)}</b>
-                <span>/</span>
-                {two(steps.length)}
-              </span>
-              <div className="spacer" />
-              <button className="icon" onClick={() => go(0)} title="回到第一步" aria-label="回到第一步">
-                <RotateCcw />
-              </button>
-              <button className="auto" aria-pressed={playing} onClick={autoplay}>
-                {playing ? <Pause /> : <Play />}
-                {playing ? '暂停播放' : '自动播放'}
-              </button>
-            </div>
-            <div className="explain" aria-live="polite">
-              <h2>{step.title}</h2>
-              <p>
-                {step.text.split('`').map((text, i) => (i % 2 ? <code key={i}>{text}</code> : text))}
-              </p>
-            </div>
-            <Data key={JSON.stringify(setup)} step={step} />
-            <div className="controls">
-              <button className="outline-btn" onClick={() => go(index - 1)} disabled={!index}>
-                <ArrowLeft />
-                上一步
-              </button>
-              <button className="primary" onClick={() => go(last ? 0 : index + 1)}>
-                {last ? (
-                  <>
-                    从头回看
-                    <RotateCcw />
-                  </>
-                ) : (
-                  <>
-                    下一步
-                    <ArrowRight />
-                  </>
-                )}
-              </button>
-            </div>
-          </section>
+          <div className="inspector">
+            <LoopMap steps={steps} index={index} rounds={setup.rounds} go={go} />
+            <section ref={detail} className="detail" aria-label="步骤解读">
+              <div className="explain" aria-live="polite">
+                <div className="step-header">
+                  <span className="count">
+                    步骤 {two(index + 1)} <span>/ {two(steps.length)}</span>
+                  </span>
+                  <button
+                    className="locate"
+                    title="定位到对应代码"
+                    onClick={() => {
+                      go(index)
+                      code.current?.scrollIntoView({ block: 'nearest' })
+                    }}
+                  >
+                    <Crosshair /> L
+                    {step.lines[0] === step.lines[1] ? step.lines[0] : step.lines.join('–')}
+                  </button>
+                </div>
+                <h2>{step.title}</h2>
+                <p>
+                  {step.text.split('`').map((text, i) => (i % 2 ? <code key={i}>{text}</code> : text))}
+                </p>
+              </div>
+              <Data key={JSON.stringify(setup)} step={step} />
+            </section>
+          </div>
           <div ref={code} className="editor">
             <Source range={step.lines} follow={follow} read={popup} />
+            <button
+              className="back"
+              onClick={() => detail.current?.scrollIntoView({ block: 'nearest' })}
+            >
+              <ArrowLeft />
+              返回步骤解读
+            </button>
           </div>
         </div>
-        <div className="status">
-          <span>
-            模型调用{' '}
-            <b>
-              {step.calls} / {setup.rounds}
-            </b>
-          </span>
-          <span className="keyboard">
-            用 <kbd>←</kbd> <kbd>→</kbd> 切换步骤
-          </span>
-          <div className="spacer" />
-          <button
-            onClick={() => {
-              go(index)
-              code.current?.scrollIntoView({ block: 'nearest' })
-            }}
-          >
-            <Crosshair />
-            定位第 {step.lines[0] === step.lines[1] ? step.lines[0] : step.lines.join('–')} 行
-          </button>
+        <div className="transport">
+          <div className="playback">
+            <button className="icon" onClick={() => go(0)} title="回到第一步" aria-label="回到第一步">
+              <RotateCcw />
+            </button>
+            <button className="auto" aria-pressed={playing} onClick={autoplay}>
+              {playing ? <Pause /> : <Play />}
+              {playing ? '暂停播放' : '自动播放'}
+            </button>
+          </div>
+          <Timeline steps={steps} index={index} go={go} />
+          <div className="controls">
+            <button
+              className="outline-btn"
+              onClick={() => go(index - 1)}
+              disabled={!index}
+              title="上一步（←）"
+            >
+              <ArrowLeft />
+              <span>上一步</span>
+            </button>
+            <button
+              className="primary"
+              onClick={() => go(last ? 0 : index + 1)}
+              title={last ? '从头回看' : '下一步（→）'}
+            >
+              {last ? (
+                <>
+                  从头回看
+                  <RotateCcw />
+                </>
+              ) : (
+                <>
+                  下一步
+                  <ArrowRight />
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </main>
       {overlay === 'edit' && <Form setup={setup} close={() => open(null)} run={run} />}

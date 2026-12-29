@@ -20,6 +20,9 @@ try {
     })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const steps = page.locator('.node')
+    const map = page.getByRole('region', { name: '工具调用循环图' })
+    const decision = map.getByRole('button', { name: /模型决策/ })
+    const activeEdge = (edge: string) => map.locator(`[data-edge="${edge}"].tip-active`)
     const body = page.locator('.payload')
     const scenario = page.getByLabel('运行场景')
     const firstStep = page.locator('.node:first-child[aria-current]')
@@ -39,6 +42,15 @@ try {
     assert.equal(await page.locator('dialog .hot .number').last().textContent(), '119')
     await page.keyboard.press('Escape')
     assert.equal(await steps.count(), 8)
+    await decision.click()
+    assert.equal(await map.locator('.meter b').innerText(), '1')
+    assert.equal(await page.locator('.hot .number').first().textContent(), '68')
+    assert.equal(await activeEdge('feedback').count(), 0)
+    await decision.click()
+    assert.equal(await map.locator('.meter b').innerText(), '2')
+    assert.equal(await activeEdge('feedback').count(), 1)
+    assert.equal(await steps.nth(5).getAttribute('aria-current'), 'step')
+    await map.getByRole('button', { name: /上下文/ }).click()
     await button('下一步').click()
     assert.match(await body.innerText(), /search_notes/)
     await page.keyboard.press('ArrowLeft')
@@ -58,6 +70,7 @@ try {
     assert.equal(request.tool_calls[0].id, reply.tool_call_id)
     await steps.last().click()
     const result = JSON.parse(await body.innerText())
+    assert.equal(await activeEdge('proposal').count(), 1)
     assert.equal(result.calls, 2)
     assert.match(result.proposal.title, /12 套/)
     assert.deepEqual(result.proposal.sourceIds, ['n1'])
@@ -75,6 +88,9 @@ try {
     await steps.last().click()
     assert.match(await body.innerText(), /未授权/)
     assert.equal(await steps.count(), 3)
+    assert.equal(await map.locator('.act').isDisabled(), true)
+    assert.equal(await map.locator('[data-edge="direct"].tip-error').count(), 1)
+    assert.equal(await activeEdge('request').count(), 0)
     for (const [i, expected] of [
       /订花.*8 束/,
       /北辰最终为 12 套/,
@@ -88,7 +104,11 @@ try {
       await firstStep.waitFor()
       await steps.last().click()
       assert.match(await body.innerText(), expected)
+      if (i === 0) assert.equal(await activeEdge('direct').count(), 1)
     }
+    assert.equal(await map.locator('[data-edge="limit"].tip-error').count(), 1)
+    assert.equal(await activeEdge('feedback').count(), 1)
+    assert.equal(await page.locator('.hot .number').first().textContent(), '114')
     await scenario.selectOption('0')
     await firstStep.waitFor()
     await steps.last().click()
@@ -99,13 +119,20 @@ try {
         return rect.right <= innerWidth && rect.left >= 0
       })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+      assert.ok(
+        await map
+          .locator('.phase')
+          .evaluateAll((buttons) =>
+            buttons.every((b) => b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight),
+          ),
+      )
       await button('源码导读').click()
       await page.getByLabel('选择代码章节').selectOption('0')
       assert.equal(await page.locator('dialog .hot .number').first().textContent(), '1')
       await button('关闭').click()
     }
     assert.deepEqual(errors, [])
-    console.log('119 行源码一致，8 个场景、修改原话、消息回放和窄屏导读通过。')
+    console.log('119 行源码一致，8 个场景、循环图跳转与退出分支、修改原话、消息回放和窄屏导读通过。')
   } finally {
     await browser.close()
   }

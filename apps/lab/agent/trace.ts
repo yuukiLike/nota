@@ -37,6 +37,7 @@ export type Kind =
   | 'proposal'
   | 'answer'
   | 'error'
+  | 'limit'
 export type Range = [number, number]
 export type Step = {
   kind: Kind
@@ -50,7 +51,7 @@ export type Step = {
   calls: number
 }
 
-const system = '你是 Nota。涉及历史先查原话。待办只生成提议，等用户确认。'
+const system = '你是 Nota。涉及历史先查原话，待办提议需用户确认。'
 const failures: Record<string, [Range, string]> = {
   '此 Agent 未授权该工具': [
     [79, 81],
@@ -85,7 +86,7 @@ export async function record({ input, history, tools, rounds }: Exercise): Promi
     add({
       kind: 'append',
       label: '写回消息',
-      title: '把工具结果交给下一轮',
+      title: '把观察结果写回上下文',
       text: '`messages.push` 追加两条消息。一条记录模型刚才要做什么，另一条记录工具查到了什么。随后 `continue` 让程序回到第 68 行。',
       lines: [96, 101],
       data: [request, reply],
@@ -102,8 +103,8 @@ export async function record({ input, history, tools, rounds }: Exercise): Promi
       add({
         kind: 'start',
         label: '准备消息',
-        title: '把规则和问题放进消息列表',
-        text: 'Agent 先把系统规则和你的话放进 `messages`。这时模型还看不到历史原话，需要时再通过工具查找。',
+        title: '初始化上下文',
+        text: '程序把系统规则和用户输入放进 `messages`。第一轮模型只看到这两条消息，还不知道历史原话。',
         lines: [61, 67],
         data: messages.slice(),
         rows: messages.map((m) => [m.role, m.content!]),
@@ -115,8 +116,8 @@ export async function record({ input, history, tools, rounds }: Exercise): Promi
     const next = action === 'search_notes' ? '检索原话' : '拟建待办'
     const intro =
       calls === 1
-        ? '每次执行 `ask`，模型只看到传入的消息。'
-        : '循环又回到 `ask`。这次多了工具请求和检索结果，模型能读到新的依据了。'
+        ? '`ask` 把当前消息交给模型。'
+        : '再次执行 `ask`，模型收到四条消息，其中两条来自上一轮。'
     add({
       kind: 'model',
       label: calls === 1 ? '询问模型' : '再问模型',
@@ -124,7 +125,7 @@ export async function record({ input, history, tools, rounds }: Exercise): Promi
       text:
         intro +
         (request
-          ? '它用 `tool_calls` 提出请求，具体操作由程序执行。'
+          ? '模型通过 `tool_calls` 请求工具，程序负责检查和执行。'
           : '这次没有请求工具，接下来可以直接返回。'),
       lines: [68, 72],
       data: turn.message,
@@ -142,7 +143,7 @@ export async function record({ input, history, tools, rounds }: Exercise): Promi
     add({
       kind: 'check',
       label: '校验请求',
-      title: '程序决定能不能调用工具',
+      title: '校验工具权限与参数',
       text: '先检查这轮只有一个请求，再核对工具权限。`JSON.parse` 把字符串变成对象，`safeParse` 检查关键词是否合法。',
       lines: [77, 91],
       data: { allowed: tools, query },
@@ -157,7 +158,7 @@ export async function record({ input, history, tools, rounds }: Exercise): Promi
     add({
       kind: 'search',
       label: '检索原话',
-      title: '用关键词查找历史记录',
+      title: '执行检索，得到观察结果',
       text: '这一步执行 `search(query)`。本页只查你填入的示例原话，最多返回 5 条。每条记录的编号都会放入 `found`，方便后面核对引用。',
       lines: [92, 95],
       data: { query, hits },
@@ -185,7 +186,7 @@ export async function record({ input, history, tools, rounds }: Exercise): Promi
   if (failure) {
     const [lines, text] = failures[failure] ?? [[77, 87], '请求没有通过检查，程序停止执行。']
     add({
-      kind: 'error',
+      kind: failure === '超过工具调用上限' ? 'limit' : 'error',
       label: '停止执行',
       title: failure,
       text,
@@ -202,7 +203,7 @@ export async function record({ input, history, tools, rounds }: Exercise): Promi
     add({
       kind: 'verify',
       label: '核对引用',
-      title: '检查待办有没有可靠的依据',
+      title: '核对待办引用的来源',
       text:
         '请求同样要通过权限检查。' +
         (sourceIds.length
@@ -218,7 +219,7 @@ export async function record({ input, history, tools, rounds }: Exercise): Promi
     add({
       kind: 'proposal',
       label: '返回提议',
-      title: '交给用户确认，循环结束',
+      title: '返回待确认的提议',
       text:
         '`return` 结束整个函数。返回值里的 `proposal` 是一份待确认草稿。本页不会写入待办。' +
         (cited.length ? '试试改动历史数量，再运行一次。' : '这条待办只用了一轮模型调用。'),
@@ -233,7 +234,7 @@ export async function record({ input, history, tools, rounds }: Exercise): Promi
     add({
       kind: 'answer',
       label: '返回回答',
-      title: '没有工具请求，直接结束',
+      title: '返回文字回答',
       text:
         '`actions` 为空时，程序检查回答有没有文字，然后用 `return` 返回摘要。' +
         (result.events.length
