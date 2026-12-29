@@ -1,7 +1,5 @@
-import { refusesAction } from '../intent.ts'
+import { compact, refusesAction } from '../intent.ts'
 import { parseReminder } from './time.ts'
-
-const compact = (s: string) => s.normalize('NFKC').replace(/\s/g, '')
 
 // Tools propose only. The model may quote a time but cannot pick a replacement date or UTC instant.
 export function reminderProposal(

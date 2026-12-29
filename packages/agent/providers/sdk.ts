@@ -1,4 +1,4 @@
-import type { LanguageModelV4, LanguageModelV4Prompt } from '@ai-sdk/provider'
+import type { LanguageModelV4, LanguageModelV4Content, LanguageModelV4Prompt } from '@ai-sdk/provider'
 import { InvalidOutput, type Message, type Model } from '../types.ts'
 import { noteTools } from '../catalog.ts'
 
@@ -36,15 +36,20 @@ export function notaModel(ask: Model, allowed?: string[], path?: string[]) {
       // Reject parallel or unauthorized calls before the SDK can execute any of them.
       if (actions.length > 1) throw new InvalidOutput('同一轮请求了多个工具')
       const call = actions[0]
-      const name = call?.function.name
-      if (call && allowed && !allowed.includes(name)) throw new InvalidOutput('此 Agent 未授权该工具')
-      if (call && !noteTools.some((t) => t.id === name)) throw new InvalidOutput('请求了未提供的工具')
-      if (!call && !message.content?.trim()) throw new InvalidOutput('模型没有返回摘要')
+      let content: LanguageModelV4Content
+      if (call) {
+        const toolName = call.function.name
+        if (allowed && !allowed.includes(toolName)) throw new InvalidOutput('此 Agent 未授权该工具')
+        if (!noteTools.some((t) => t.id === toolName)) throw new InvalidOutput('请求了未提供的工具')
+        content = { type: 'tool-call', toolCallId: call.id, toolName, input: call.function.arguments }
+      } else {
+        const text = message.content?.trim()
+        if (!text) throw new InvalidOutput('模型没有返回摘要')
+        content = { type: 'text', text }
+      }
       replies.push({ ...message, role: 'assistant', content: message.content ?? null })
       return {
-        content: call
-          ? [{ type: 'tool-call', toolCallId: call.id, toolName: name, input: call.function.arguments }]
-          : [{ type: 'text', text: message.content!.trim() }],
+        content: [content],
         finishReason: { unified: call ? 'tool-calls' : 'stop', raw: undefined },
         // The wire format only exposes a total. Never invent input/output token splits.
         usage: {

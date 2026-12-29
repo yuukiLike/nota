@@ -20,7 +20,7 @@ export async function runAgent(
   const provider = notaModel(ask, tools, path)
   const limit = Math.min(options.rounds ?? 3, 3)
   if (!Number.isInteger(limit) || limit < 1) throw new InvalidOutput('超过工具调用上限')
-  const response = await generateText({
+  const { finalStep, steps } = await generateText({
     model: provider.model,
     system,
     prompt: input,
@@ -34,7 +34,7 @@ export async function runAgent(
       ({ steps }) => steps.at(-1)!.content.some((part) => part.type === 'tool-error'),
     ],
   })
-  for (const part of response.finalStep.content) {
+  for (const part of finalStep.content) {
     if (part.type === 'tool-call' && part.invalid) throw new InvalidOutput('工具参数无效')
     if (part.type === 'tool-error') {
       if (part.error instanceof Error) throw part.error
@@ -44,10 +44,10 @@ export async function runAgent(
   const base = {
     events,
     sources: [...sources.values()],
-    calls: response.steps.length,
+    calls: steps.length,
     tokens: provider.tokens(),
   }
-  const last = response.finalStep.toolResults[0]
+  const last = finalStep.toolResults[0]
   if (last?.dynamic) throw new InvalidOutput('请求了未提供的工具')
   if (last?.toolName === 'search_notes') throw new InvalidOutput('超过工具调用上限')
   if (last) {
@@ -55,6 +55,7 @@ export async function runAgent(
     if ('question' in draft) return { ...base, summary: draft.question }
     return { ...base, summary: '待确认 · ' + draft.title, proposal: draft }
   }
-  if (!response.finalStep.text.trim()) throw new InvalidOutput('模型没有返回摘要')
-  return { ...base, summary: response.finalStep.text.trim() }
+  const summary = finalStep.text.trim()
+  if (!summary) throw new InvalidOutput('模型没有返回摘要')
+  return { ...base, summary }
 }

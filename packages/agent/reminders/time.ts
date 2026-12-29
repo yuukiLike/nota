@@ -20,17 +20,16 @@ export function parseReminder(input: string, now: Date) {
   if (/[\d一二三四五六七八九十]+[年月日号]|\d[-/]\d|提前|推迟|左右|一刻|三刻|[ap]m\b/i.test(compact))
     return
 
-  const days = text.match(day) ?? []
-  const matches = [...text.matchAll(clock)]
-  if (matches.length !== 1 || days.length > 1) return
-  const match = matches[0]
+  const [dayText, extraDay] = text.match(day) ?? []
+  const [match, extraClock] = text.matchAll(clock)
+  if (!match || extraClock || extraDay) return
   const [, period, hourText] = match
   const end = match.index + match[0].length
   if (/^\s*[:\d秒点时]/.test(text.slice(end))) return
 
   // Rejoin separated dates ("明天提醒我晚上十点") and avoid treating
   // 24-hour notation ("今晚22:00") as a second PM conversion.
-  const date = (days[0]?.[0] ?? '今') + '天'
+  const date = (dayText?.[0] ?? '今') + '天'
   const raw = match[0].slice(match[0].indexOf(hourText)).replace(/\s/g, '')
   const marker = period === '早' ? '早上' : period === '晚' ? '晚上' : period
   const expression = date + (Number(hourText) > 12 ? '' : (marker ?? '')) + raw

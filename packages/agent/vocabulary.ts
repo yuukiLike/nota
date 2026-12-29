@@ -65,25 +65,6 @@ function replacements(before: string, after: string) {
   return pairs.slice(0, 12)
 }
 
-function searchVocabulary(pairs: Correction[], words: Word[]) {
-  const events: Trace['events'] = []
-  const occupied = new Set(words.flatMap(spellings))
-  const available: Correction[] = []
-  for (const pair of pairs) {
-    const keys = [wordKey(pair.term), wordKey(pair.alias)]
-    const hit = keys.some((key) => occupied.has(key))
-    events.push({
-      tool: 'search_vocabulary',
-      detail: pair.alias + ' → ' + pair.term + (hit ? ' · 已有相同词或别名' : ' · 可提议'),
-    })
-    if (!hit) {
-      available.push(pair)
-      keys.forEach((key) => occupied.add(key))
-    }
-  }
-  return { available, events }
-}
-
 // Only the server-supplied reader can access this account's words, once per batch.
 export async function runVocabulary(
   agent: Profile,
@@ -104,9 +85,20 @@ export async function runVocabulary(
   if (!agent.tools.includes('search_vocabulary')) return finish('查询词库权限已关闭，无法查重。', 0)
 
   path?.push('search_vocabulary')
-  const matches = searchVocabulary(pairs, await readWords())
-  events.push(...matches.events)
-  const candidates = matches.available
+  const occupied = new Set((await readWords()).flatMap(spellings))
+  const candidates: Correction[] = []
+  for (const pair of pairs) {
+    const keys = [wordKey(pair.term), wordKey(pair.alias)]
+    const hit = keys.some((key) => occupied.has(key))
+    events.push({
+      tool: 'search_vocabulary',
+      detail: pair.alias + ' → ' + pair.term + (hit ? ' · 已有相同词或别名' : ' · 可提议'),
+    })
+    if (hit) continue
+    candidates.push(pair)
+    keys.forEach((key) => occupied.add(key))
+  }
+
   if (!candidates.length) return finish('已识别过这些名称，无需重复提议。', 1)
   if (!agent.tools.includes('propose_word')) return finish('提议新词权限已关闭。', 1)
 

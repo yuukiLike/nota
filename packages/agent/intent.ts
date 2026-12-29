@@ -1,7 +1,9 @@
+export const compact = (text: string) => text.normalize('NFKC').replace(/\s/g, '')
+
 // Distinguish a refusal to create a task from a constraint on the task itself.
 // “先别发消息” still allows the requested draft. “提醒我不要忘记” asks for a reminder.
 export function refusesAction(input: string): boolean {
-  const text = input.normalize('NFKC').replace(/\s/g, '')
+  const text = compact(input)
   if (
     /(?:只|仅仅?)(?:要|需|需要|想)?(?:给我|帮我)?(?:做|作|进行)?(?:个|一条)?(?:记|查|搜|检索)/.test(text)
   )
