@@ -9,3 +9,4 @@
 - [Agent 与模型评测](plan/agent.md)
 - [账号与额度](plan/accounts.md)
 - [手机与硬件](plan/devices.md)
+- [固件版本与在线升级](plan/firmware.md)
