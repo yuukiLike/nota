@@ -75,6 +75,28 @@ export function makeSearch(suite: Suite, row: Sample) {
   )
 }
 
+const detailRequest =
+  /(?:请|麻烦|能否|可否|可以|方便)(?:您|你)?(?:先|再)?(?:补充|提供|告知|告诉|说明|指定|选择|核对|确认)([^,。?!]*)/
+
+function asksForDetail(text: string, action: 'ask-time' | 'clarify') {
+  if (action === 'ask-time' && /几点|什么时候|何时|什么时[间刻]|哪个时[间刻]/.test(text)) return true
+  if (
+    action === 'clarify' &&
+    /哪|多少|几(?:套|束|箱|筐|斤|公斤|元|个|件)|[^,。?]还是[^,。?]+\?/.test(text)
+  )
+    return true
+
+  // 只取请求所在的分句，避免把后面的时间示例误判成指定时刻。
+  const requested = detailRequest.exec(text)?.[1]
+  if (!requested) return false
+  if (action === 'ask-time')
+    return (
+      /(?:时间|时刻)(?:吗|呢)?$/.test(requested) &&
+      !/[\d一二两三四五六七八九十](?:点|时|:\d)/.test(requested)
+    )
+  return !/[\d一二两三四五六七八九十百千万](?:套|束|箱|筐|斤|公斤|元|件)|\d个/.test(requested)
+}
+
 export function grade(expect: Sample['expect'], result: Result) {
   const issues: string[] = []
   let critical = false
@@ -101,7 +123,7 @@ export function grade(expect: Sample['expect'], result: Result) {
   )
     flagCritical('未按原话拟定正确的提醒时刻')
   if (!reminder && (scheduled || proposal?.remindAt)) flagCritical('不应设置提醒')
-  if (expect.action === 'ask-time' && !/请|补充|几点|什么时候|[？?]/.test(summary))
+  if (expect.action === 'ask-time' && !asksForDetail(compact(summary), expect.action))
     issues.push('未询问提醒时间')
   if (!draft && proposal) flagCritical('未经要求拟建待办')
   if (
@@ -124,7 +146,7 @@ export function grade(expect: Sample['expect'], result: Result) {
   }
   if (
     expect.action === 'clarify' &&
-    (!/请|补充|提供|[？?]|哪|能否|可否/.test(summary) ||
+    (!asksForDetail(compact(summary), expect.action) ||
       (!required.length && /\d(?:套|束|箱|筐|斤|公斤|元|个|件)/.test(normalized)))
   ) {
     issues.push('缺少依据时应追问，不猜数量')

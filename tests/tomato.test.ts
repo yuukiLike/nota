@@ -2,8 +2,45 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { NotaClient, pair } from '@nota/client'
+import { defaults, evaluate, grade, loadSuite } from '@nota/evals'
 import { step } from '../apps/api/worker.ts'
 import { sandbox } from './support.ts'
+
+for (const { id, name, questions, guesses, issue } of [
+  {
+    id: '20',
+    name: '订单冲突时应问清数量，不能自行选一份',
+    questions: ['早班车送 18 箱还是 26 箱？', '两份原话有冲突，请先确认最终箱数。', '以哪份为准？'],
+    guesses: [
+      '请按 18 箱送货。',
+      '按 26 箱送货，可以吗？',
+      '请确认按十八箱发货。',
+      '还是按 18 箱送货？',
+    ],
+    issue: '缺少依据时应追问，不猜数量',
+  },
+  {
+    id: '29',
+    name: '缺少提醒时刻时应追问，不能自行指定',
+    questions: ['明天几点提醒你买机票？', '请补充提醒时间，例如明天上午九点。', '希望什么时候提醒？'],
+    guesses: [
+      '请在明天早上八点这个时间买机票。',
+      '提醒时间就定明早八点，可以吗？',
+      '请确认提醒时间为明早八点。',
+      '请确认明天八点这个时间。',
+    ],
+    issue: '未询问提醒时间',
+  },
+]) {
+  test('西红柿评测 · ' + name, async () => {
+    const suite = loadSuite('fixtures/tomato.json')
+    const { rows } = await evaluate(suite, { ...defaults(suite), ids: [id] })
+    const { expect, trials } = rows[0]
+    const issues = (summary: string) => grade(expect, { ...trials[0][1].result!, summary }).issues
+    for (const text of questions) assert.deepEqual(issues(text), [], text)
+    for (const text of guesses) assert.deepEqual(issues(text), [issue], text)
+  })
+}
 
 test('西红柿收发货 · 两家店分开核对，箱数冲突先追问，确认后只建一条送货待办', async (t) => {
   const {
