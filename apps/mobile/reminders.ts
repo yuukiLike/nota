@@ -29,7 +29,7 @@ export class ReminderScheduler {
     return next
   }
 
-  private async prune(keep: Set<string>) {
+  private async prune(keep: ReadonlyMap<string, Todo>) {
     const pending = new Set(await this.driver.pending())
     const obsolete = [...pending].filter((id) => id.startsWith(prefix) && !keep.has(id))
     const results = await Promise.allSettled(obsolete.map((id) => this.driver.cancel(id)))
@@ -40,7 +40,7 @@ export class ReminderScheduler {
   clear() {
     return this.enqueue(async () => {
       this.failed.clear()
-      await Promise.all([this.prune(new Set()), this.driver.dismissDelivered(prefix)])
+      await Promise.all([this.prune(new Map()), this.driver.dismissDelivered(prefix)])
     })
   }
 
@@ -64,7 +64,7 @@ export class ReminderScheduler {
         else future.set(prefix + todo.run, todo)
       }
       try {
-        const pending = await this.prune(new Set(future.keys()))
+        const pending = await this.prune(future)
         if (!future.size) return { byRun, warning: '' }
         const permission = await this.driver.permission(!!enableRun && future.has(prefix + enableRun))
         for (const [id, todo] of future) {

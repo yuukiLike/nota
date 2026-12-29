@@ -120,6 +120,7 @@ function Note({
 }) {
   const title = run.result?.proposal?.title || run.result?.summary || run.input
   const remindAt = run.result?.proposal?.remindAt
+  const canVerify = !run.verified && run.state === 'ready'
   return (
     <View style={ui.card}>
       <View style={[ui.row, ui.spread]}>
@@ -145,14 +146,12 @@ function Note({
         </View>
       ))}
       {!!run.failure && <Text style={ui.error}>{run.failure} · 已退还额度</Text>}
-      {(run.audio || (!run.verified && run.state === 'ready')) && (
+      {(run.audio || canVerify) && (
         <View style={ui.row}>
           {run.audio && (
             <Button label={playing ? '停止播放' : '回听录音'} disabled={disabled} onPress={play} />
           )}
-          {!run.verified && run.state === 'ready' && (
-            <Button disabled={disabled} label="原话无误" onPress={() => decide('verify')} />
-          )}
+          {canVerify && <Button disabled={disabled} label="原话无误" onPress={() => decide('verify')} />}
         </View>
       )}
       {run.proposal === 'pending' && (
@@ -193,6 +192,7 @@ export default function Notebook({
   const client = useMemo(() => new NotaClient(connection), [connection])
   const [state, setState] = useState<State>()
   const [device, setDevice] = useState<Awaited<ReturnType<NotaClient['device']>>>()
+  const localAsr = device?.asr && device.localAsr
   const [draft, setDraft] = useState<Draft>({ text: '' })
   const voice = useVoice((recording) => setDraft((previous) => ({ ...previous, ...recording })))
   const [working, setBusy] = useState(false)
@@ -225,6 +225,7 @@ export default function Notebook({
     [onExit],
   )
   const history = useHistory(client, active && browsing, fail)
+  const hasQuery = !!history.query.trim()
 
   // Discard a refresh if a newer refresh or sign-out has started in the meantime.
   const refresh = useCallback(
@@ -316,7 +317,7 @@ export default function Notebook({
   }
   function preview() {
     const { wav } = draft
-    if (!device?.asr || !device.localAsr || !draft.duration || !wav || draft.text || busy) return
+    if (!localAsr || !draft.duration || !wav || draft.text || busy) return
     Keyboard.dismiss()
     void perform(async () => {
       setPreviewing(true)
@@ -473,7 +474,7 @@ export default function Notebook({
                   onPress={() => setDraft({ text: draft.text })}
                 />
               </View>
-              {device.asr && device.localAsr ? (
+              {localAsr ? (
                 draft.text ? (
                   <Text style={ui.muted}>
                     请核对人名、数字和「不要」等否定词。可在上方修改原话，再点提交。
@@ -505,7 +506,7 @@ export default function Notebook({
             <>
               <ErrorText message={voice.error} />
               <Text style={ui.muted}>
-                最多录 9 秒，点击{device.asr && device.localAsr ? '试转写或提交' : '提交'}
+                最多录 9 秒，点击{localAsr ? '试转写或提交' : '提交'}
                 才上传。请先征得在场人的同意。
               </Text>
             </>
@@ -517,7 +518,7 @@ export default function Notebook({
               {!draft.wav && (
                 <Button
                   label="录音"
-                  disabled={busy || (exhausted && !(device.asr && device.localAsr))}
+                  disabled={busy || (exhausted && !localAsr)}
                   onPress={() => {
                     Keyboard.dismiss()
                     player.pause()
@@ -547,7 +548,7 @@ export default function Notebook({
       )}
       {state && (
         <Text style={ui.subtitle}>
-          {tasks ? '待办清单' : browsing ? (history.query.trim() ? '搜索结果' : '全部对话') : '最近记录'}
+          {tasks ? '待办清单' : browsing ? (hasQuery ? '搜索结果' : '全部对话') : '最近记录'}
         </Text>
       )}
     </View>
@@ -573,7 +574,7 @@ export default function Notebook({
             {tasks
               ? '确认一条待办后，就可以在这里勾选。'
               : browsing
-                ? history.query.trim()
+                ? hasQuery
                   ? '没有找到相关对话，请换个关键词。'
                   : '还没有对话记录。'
                 : '试用一次录音样本，熟悉第一条便签。'}

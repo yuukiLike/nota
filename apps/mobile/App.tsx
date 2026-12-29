@@ -24,16 +24,18 @@ function Connect({ onPaired, notice }: { onPaired: (connection: Connection) => v
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(notice)
+  const address = url.trim()
   const normalized = code.replace(/[\s-]/g, '')
   const valid = /^[0-9a-f]{12}$/i.test(normalized)
+  const canConnect = !busy && !!address && valid
 
   async function connect() {
-    if (!valid || busy || !url.trim()) return
+    if (!canConnect) return
     setBusy(true)
     setError('')
     try {
       const connection = await pair(
-        url.trim(),
+        address,
         normalized,
         Platform.OS === 'ios' ? 'iOS · Nota' : 'Android · Nota',
       )
@@ -98,7 +100,7 @@ function Connect({ onPaired, notice }: { onPaired: (connection: Connection) => v
         <Button
           label={busy ? '正在连接…' : '连接手机'}
           primary
-          disabled={busy || !url.trim() || !valid}
+          disabled={!canConnect}
           onPress={connect}
         />
       </View>

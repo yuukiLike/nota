@@ -10,7 +10,7 @@ export function useHistory(client: NotaClient, visible: boolean, fail: (e: unkno
   const revision = useRef(0)
 
   const search = useCallback(
-    async (term: string, before?: string) => {
+    async (before?: string) => {
       const current = ++revision.current
       setLoading(true)
       setError('')
@@ -19,7 +19,7 @@ export function useHistory(client: NotaClient, visible: boolean, fail: (e: unkno
         setMore(false)
       }
       try {
-        const page = await client.history(term, before)
+        const page = await client.history(query.trim(), before)
         if (current !== revision.current) return
         setItems((previous) => (before ? [...previous, ...page.items] : page.items))
         setMore(page.more)
@@ -31,12 +31,12 @@ export function useHistory(client: NotaClient, visible: boolean, fail: (e: unkno
         if (current === revision.current) setLoading(false)
       }
     },
-    [client, fail],
+    [client, fail, query],
   )
 
   useEffect(() => {
     if (!visible) return
-    const timer = setTimeout(() => void search(query.trim()), query ? 300 : 0)
+    const timer = setTimeout(() => void search(), query ? 300 : 0)
     return () => {
       clearTimeout(timer)
       revision.current++
@@ -58,7 +58,7 @@ export function useHistory(client: NotaClient, visible: boolean, fail: (e: unkno
     error,
     loading,
     more,
-    reload: () => search(query.trim()),
-    next: () => search(query.trim(), items.at(-1)?.id),
+    reload: () => search(),
+    next: () => search(items.at(-1)?.id),
   }
 }
