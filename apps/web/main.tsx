@@ -29,7 +29,11 @@ import Devices, { CompareVoice, type Voice } from './Devices.tsx'
 import Composer from './Composer.tsx'
 import '@nota/ui/style.css'
 import './web.css'
-import Studio, { inStudio } from './studio/Studio.tsx'
+import { inStudio } from './studio/views.ts'
+
+const loadStudio = () => import('./studio/Studio.tsx')
+const Studio = React.lazy(loadStudio)
+const prepareStudio = () => void loadStudio().catch(() => {})
 
 type Config = {
   localAsr: boolean
@@ -322,7 +326,11 @@ function App() {
     })
   return (
     <>
-      {studio && <Studio key={data.owner} hash={hash} state={data} model={config.model} />}
+      {studio && (
+        <React.Suspense fallback={<p className="loading">正在打开工作台…</p>}>
+          <Studio key={data.owner} hash={hash} state={data} model={config.model} />
+        </React.Suspense>
+      )}
       <header hidden={studio}>
         <div className="top">
           <Brand />
@@ -335,7 +343,12 @@ function App() {
               <SquareCheckBig />
               待办{openTodos > 0 && <span>{openTodos}</span>}
             </button>
-            <button aria-label="工作台" onClick={() => (location.hash = 'studio')}>
+            <button
+              aria-label="工作台"
+              onPointerEnter={prepareStudio}
+              onFocus={prepareStudio}
+              onClick={() => (location.hash = 'studio')}
+            >
               <Workflow />
               <div className="desktop">工作台</div>
             </button>

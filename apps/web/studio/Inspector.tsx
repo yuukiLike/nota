@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import { Check, ChevronRight, RotateCcw, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import {
   catalog,
@@ -6,7 +7,7 @@ import {
   type Capability,
   type Profile,
 } from '../../../packages/agent/catalog.ts'
-import { Tile } from './Graph.tsx'
+import { Tile } from './Tile.tsx'
 
 export function ToolInfo({ item }: { item: Capability }) {
   return (
@@ -35,6 +36,7 @@ export function ToolInfo({ item }: { item: Capability }) {
 }
 
 type PanelProps = {
+  ref: Ref<HTMLElement>
   agent: Profile
   active: boolean
   model: string
@@ -46,6 +48,7 @@ type PanelProps = {
   remove: () => void
 }
 export default function Inspector({
+  ref,
   agent,
   active,
   model,
@@ -65,7 +68,7 @@ export default function Inspector({
       tools: agent.tools.includes(id) ? agent.tools.filter((t) => t !== id) : [...agent.tools, id],
     })
   return (
-    <aside className="st-panel">
+    <aside ref={ref} className="st-panel">
       <div className="row st-panel-title">
         <SlidersHorizontal />
         {capability ? '工具详情' : 'Agent 配置'}
@@ -99,7 +102,7 @@ export default function Inspector({
               inspect()
             }}
           >
-            解除当前绑定
+            {agent.tools.includes(capability.id) ? '解除当前绑定' : '授权当前助手'}
           </button>
         </div>
       ) : (
@@ -112,6 +115,37 @@ export default function Inspector({
               onChange={(e) => edit({ ...agent, name: e.target.value })}
             />
           </label>
+          <div className="st-tool-label">
+            工具权限{' '}
+            <small>
+              {agent.tools.length} / {available.length}
+            </small>
+          </div>
+          <div className="st-bindings">
+            {available.map((t) => {
+              const bound = agent.tools.includes(t.id)
+              return (
+                <div key={t.id} className="row">
+                  <Tile kind={t.id} small />
+                  <button onClick={() => inspect(t.id)}>
+                    {t.label}
+                    <ChevronRight />
+                  </button>
+                  <button
+                    role="switch"
+                    aria-checked={bound}
+                    aria-label={t.label + '权限'}
+                    onClick={() => toggle(t.id)}
+                  >
+                    <i />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+          {words && !agent.tools.includes('search_vocabulary') && (
+            <p className="sub">已暂停词库校对和候选提取，仍可手动维护词条。</p>
+          )}
           {words ? (
             <>
               <div className="row spread st-role">
@@ -127,7 +161,6 @@ export default function Inspector({
             </>
           ) : (
             <>
-              {' '}
               <div className="row spread st-role">
                 {active ? (
                   <span className="row good">
@@ -165,37 +198,6 @@ export default function Inspector({
                 </select>
               </label>
             </>
-          )}
-          <div className="st-tool-label">
-            工具权限{' '}
-            <small>
-              {agent.tools.length} / {available.length}
-            </small>
-          </div>
-          <div className="st-bindings">
-            {available.map((t) => {
-              const bound = agent.tools.includes(t.id)
-              return (
-                <div key={t.id} className="row">
-                  <Tile kind={t.id} small />
-                  <button disabled={!bound} onClick={() => inspect(t.id)}>
-                    {t.label}
-                    {bound && <ChevronRight />}
-                  </button>
-                  <button
-                    role="switch"
-                    aria-checked={bound}
-                    aria-label={t.label + '权限'}
-                    onClick={() => toggle(t.id)}
-                  >
-                    <i />
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-          {words && !agent.tools.includes('search_vocabulary') && (
-            <p className="sub">已暂停词库校对和候选提取，仍可手动维护词条。</p>
           )}
         </div>
       )}

@@ -54,13 +54,52 @@ try {
   await button('工作台').click()
   await page.locator('.st-node.assistant').first().waitFor()
   await screen('studio')
+  await button('框架能力').click()
+  await page
+    .getByRole('dialog')
+    .getByText(/LangGraph · 执行流程/)
+    .waitFor()
+  await button('查看当前执行流程').click()
+  await page.locator('.st-node.process').first().waitFor()
+  const percent = page.getByTitle('原始尺寸')
+  const fit = await percent.textContent()
+  await page.getByTitle('放大', { exact: true }).click()
+  await page.waitForFunction(
+    (fit) => document.querySelector('.st-zoom button:nth-child(2)')?.textContent !== fit,
+    fit,
+  )
+  await page.getByTitle('画布居中').click()
+  assert.equal(await percent.textContent(), fit)
   await button(/^试运行$/).click()
   await button('运行测试').click()
   await page
     .locator('dialog .st-steps')
     .getByText(/待确认.*12 套/)
     .waitFor()
-  await button('关闭').click()
+  await button('在画布查看路径').click()
+  const path = page.locator('.st-path button')
+  await path.first().waitFor()
+  assert.deepEqual(await path.allTextContents(), [
+    '开始',
+    '判断意图',
+    '检索原话',
+    '判断意图',
+    '拟建待办',
+    '结束',
+  ])
+  await button('全部分支').click()
+  assert.equal(await page.locator('path.st-wire.visited').count(), 0)
+  await path.nth(2).click()
+  assert.equal(await page.locator('.st-node.current').getAttribute('title'), '检索原话')
+  assert.match(await page.locator('.st-replay p').innerText(), /命中 1 条/)
+  await page.getByTitle('下一步', { exact: true }).click()
+  assert.match(await page.locator('.st-replay p').innerText(), /根据检索到的原话拟建待办/)
+  await button('本次路径').click()
+  await screen('workflow')
+  await page.getByRole('switch', { name: '拟建待办权限' }).click()
+  await page.locator('.st-node.process.locked').waitFor()
+  assert.equal(await path.count(), 0)
+  await page.getByRole('switch', { name: '拟建待办权限' }).click()
   await button('新建 Agent').click()
   await page.getByPlaceholder('例如 会议助手').fill('只读助手')
   await button('添加到画布').click()
@@ -86,8 +125,9 @@ try {
   await page.locator('.st-agents').getByText('词库助手').click()
   await button(/^试运行$/).click()
   await button('运行测试').click()
-  await page.getByText('发现 2 个候选，需本人确认。').waitFor()
-  await button('关闭').click()
+  await page.getByRole('dialog').getByText('发现 2 个候选，需本人确认。').waitFor()
+  await button('在画布查看路径').click()
+  assert.deepEqual(await path.allTextContents(), ['开始', '提取纠错', '查询词库', '提议新词', '结束'])
   await page.getByRole('link', { name: '个人词库', exact: true }).click()
   await button('用示例试试').click()
   await button('提取候选').click()
@@ -112,7 +152,7 @@ try {
   assert.equal(await page.locator('#draft').inputValue(), '今天用Nota')
   await page.locator('#draft').fill('')
   console.log('✓ 个人词库 · 试运行隔离、提取、审核、忽略、刷新与原话校对')
-  console.log('✓ Agent 工作台 · 试运行、工具详情、权限保存、刷新和删除自定义助手')
+  console.log('✓ Agent 工作台 · 缩放、分支切换、两张图的试运行回放、工具详情和权限保存')
   await button('连接设备').click()
   await button(/连接 ATOM/).click()
   await page.getByText('ATOM 配对码').waitFor()

@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { ChevronDown, Clock3, Play, Search } from 'lucide-react'
+import { ChevronDown, Clock3, Play, Route, Search } from 'lucide-react'
 import { Modal, message, request, time } from '@nota/ui'
 import type { Run } from '../../../packages/client/index.ts'
 import type { Result } from '../../../packages/agent/types.ts'
 import { catalog, type Profile, type Trace } from '../../../packages/agent/catalog.ts'
-import { Tile } from './Graph.tsx'
+import { Tile } from './Tile.tsx'
 import { ToolInfo } from './Inspector.tsx'
 
 export function account(owner: string) {
@@ -157,31 +157,45 @@ export function Trial({
   owner,
   close,
   record,
+  showPath,
 }: {
   agent: Profile
   owner: string
   close: () => void
   record: (trace: Trace) => void
+  showPath: () => void
 }) {
   const words = agent.id === 'vocabulary'
-  const [input, setInput] = useState(
-    words ? '今天用 Codex 开发 Nota。' : '按北辰试单最后定的数量，帮我建一条联系仓库备货的待办。',
-  )
-  const [history, setHistory] = useState(
-    words ? '今天用扣得克斯开发诺塔。' : '北辰试单先做 30 套，改成 12 套。',
-  )
+  const samples = words
+    ? [
+        ['提取新词', '今天用 Codex 开发 Nota。', '今天用扣得克斯开发诺塔。'],
+        ['只改数量', '最后要 8 束。', '最后要 18 束。'],
+      ]
+    : [
+        [
+          '查后拟建',
+          '按北辰试单最后定的数量，帮我建一条联系仓库备货的待办。',
+          '北辰试单先做 30 套，改成 12 套。',
+        ],
+        ['只记录', '明天要去取快递，先别建待办，只记一下。', ''],
+        ['只查询', '北辰试单最后定了多少套？', '北辰试单先做 30 套，改成 17 套。'],
+        ['直接拟建', '帮我建一条买电池的待办。', ''],
+      ]
+  const [input, setInput] = useState(samples[0][1])
+  const [history, setHistory] = useState(samples[0][2])
   const [trace, show] = useState<Trace>()
   const [busy, setBusy] = useState(false)
   async function trial() {
+    show(undefined)
     setBusy(true)
     let next: Trace
     try {
-      const result = await request<Result | Trace>(
+      const result = await request<(Result | Trace) & { path: string[] }>(
         'studio/test',
         { agent, input, history },
         { headers: account(owner) },
       )
-      next = 'name' in result ? result : noteTrace(agent.name, input, result)
+      next = 'name' in result ? result : { ...noteTrace(agent.name, input, result), path: result.path }
     } catch (e) {
       next = { name: agent.name, input, summary: message(e), error: true, events: [], calls: 0 }
     } finally {
@@ -193,15 +207,30 @@ export function Trial({
   return (
     <Modal title={'试运行 · ' + agent.name} close={close}>
       <div className="stack st-trial">
-        <p className="sub">
-          本机规则只验证工具权限和调用路径。不使用模型指令，不读写个人记录，不计额度。
-        </p>
+        <p className="sub">试运行使用本机规则和模拟数据。不会读写个人记录，也不占用额度。</p>
+        <div className="st-presets">
+          {samples.map(([title, text, source]) => (
+            <button
+              key={title}
+              disabled={busy}
+              aria-pressed={text === input && source === history}
+              onClick={() => {
+                setInput(text)
+                setHistory(source)
+                show(undefined)
+              }}
+            >
+              {title}
+            </button>
+          ))}
+        </div>
         <label>
           {words ? '修正后' : '测试输入'}
           <textarea
             rows={2}
             maxLength={2000}
             value={input}
+            disabled={busy}
             onChange={(e) => {
               setInput(e.target.value)
               show(undefined)
@@ -214,6 +243,7 @@ export function Trial({
             rows={2}
             maxLength={2000}
             value={history}
+            disabled={busy}
             onChange={(e) => {
               setHistory(e.target.value)
               show(undefined)
@@ -226,9 +256,15 @@ export function Trial({
           disabled={busy || !input.trim() || (words && !history.trim())}
         >
           <Play />
-          运行测试
+          {busy ? '正在运行…' : '运行测试'}
         </button>
         {trace && <Steps trace={trace} />}
+        {trace?.path?.length ? (
+          <button className="secondary" onClick={showPath}>
+            <Route />
+            在画布查看路径
+          </button>
+        ) : null}
       </div>
     </Modal>
   )

@@ -1,33 +1,28 @@
-import { useEffect, useState } from 'react'
-import {
-  ArrowLeft,
-  BookMarked,
-  Boxes,
-  Check,
-  ChevronRight,
-  History as HistoryIcon,
-  Play,
-  Plus,
-  RotateCcw,
-  Workflow,
-} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, Check, ChevronRight, Play, Plus, RotateCcw } from 'lucide-react'
 import { Brand, Modal, message, request } from '@nota/ui'
 import type { State } from '../../../packages/client/index.ts'
-import type { Profile, Trace, Workspace } from '../../../packages/agent/catalog.ts'
-import Graph, { Tile } from './Graph.tsx'
+import type { Profile, Trace, Workflows, Workspace } from '../../../packages/agent/catalog.ts'
+import Graph from './Graph.tsx'
+import { Tile } from './Tile.tsx'
 import Inspector from './Inspector.tsx'
 import { account, History, Toolbox, Trial } from './Activity.tsx'
 import Vocabulary from './Vocabulary.tsx'
+import { views } from './views.ts'
 import './studio.css'
 
-const views = [
-  { id: 'studio', label: '关系画布', icon: Workflow },
-  { id: 'tools', label: '工具库', icon: Boxes },
-  { id: 'vocabulary', label: '个人词库', icon: BookMarked },
-  { id: 'activity', label: '运行记录', icon: HistoryIcon },
-]
-export const inStudio = (hash: string) => views.some((v) => hash === '#' + v.id)
-type Data = { workspace: Workspace; defaults: Profile[] }
+type Data = { workspace: Workspace; defaults: Profile[]; workflows: Workflows }
+
+function sameProfile(a: Profile, b: Profile) {
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.prompt === b.prompt &&
+    a.rounds === b.rounds &&
+    a.tools.length === b.tools.length &&
+    a.tools.every((t) => b.tools.includes(t))
+  )
+}
 
 export default function Studio({ state, model, hash }: { state: State; model: string; hash: string }) {
   const [data, set] = useState<Data>()
@@ -35,9 +30,11 @@ export default function Studio({ state, model, hash }: { state: State; model: st
   const [busy, setBusy] = useState(false)
   const [selected, focus] = useState('notes')
   const [tool, inspect] = useState<string>()
+  const panel = useRef<HTMLElement>(null)
   const [modal, open] = useState('')
   const [error, fail] = useState('')
-  const [trials, log] = useState<Trace[]>([])
+  const [trials, log] = useState<{ agent: Profile; trace: Trace }[]>([])
+  const [detail, setDetail] = useState(false)
   const [notice, notify] = useState('')
   const headers = account(state.owner)
   const view = views.find((v) => hash === '#' + v.id) ?? views[0]
@@ -46,7 +43,21 @@ export default function Studio({ state, model, hash }: { state: State; model: st
   const choose = (id: string, tool?: string) => {
     focus(id)
     inspect(tool)
+    if (id !== 'vocabulary' && id !== draft?.active) setDetail(true)
     if (location.hash !== '#studio') location.hash = 'studio'
+  }
+  function configure(id: string, tool?: string) {
+    choose(id, tool)
+    requestAnimationFrame(() => {
+      if (!panel.current) return
+      panel.current.scrollTop = 0
+      if (matchMedia('(max-width: 780px)').matches) {
+        panel.current.scrollIntoView({
+          block: 'start',
+          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+        })
+      }
+    })
   }
   async function load() {
     setBusy(true)
@@ -90,6 +101,8 @@ export default function Studio({ state, model, hash }: { state: State; model: st
         )}
       </div>
     )
+  const latest = trials.find((t) => t.agent.id === agent.id)
+  const trial = latest && sameProfile(latest.agent, agent) ? latest.trace : undefined
   async function save() {
     if (!draft || !data || busy) return
     setBusy(true)
@@ -235,23 +248,37 @@ export default function Studio({ state, model, hash }: { state: State; model: st
         <div className="st-content" inert={busy}>
           {view.id === 'studio' && (
             <>
-              <Graph workspace={draft} selected={agent} model={model} tool={tool} select={choose} />
+              <Graph
+                workspace={draft}
+                selected={agent}
+                model={model}
+                tool={tool}
+                select={choose}
+                configure={configure}
+                workflows={data.workflows}
+                detail={detail}
+                setDetail={setDetail}
+                trial={trial}
+                tryIt={() => open('test')}
+              />
               <Inspector
+                ref={panel}
+                key={agent.id}
                 agent={agent}
                 model={model}
                 active={draft.active === agent.id}
                 initial={data.defaults.find((a) => a.id === agent.id)}
                 tool={tool}
                 edit={edit}
-                inspect={inspect}
+                inspect={(tool) => configure(agent.id, tool)}
                 activate={() => change({ ...draft, active: agent.id })}
                 remove={remove}
               />
             </>
           )}
-          {view.id === 'tools' && <Toolbox agents={draft.agents} choose={choose} />}
+          {view.id === 'tools' && <Toolbox agents={draft.agents} choose={configure} />}
           {view.id === 'vocabulary' && <Vocabulary owner={state.owner} dirty={dirty} />}
-          {view.id === 'activity' && <History runs={state.runs} trials={trials} />}
+          {view.id === 'activity' && <History runs={state.runs} trials={trials.map((t) => t.trace)} />}
         </div>
       </div>
       {modal === 'add' && (
@@ -284,7 +311,12 @@ export default function Studio({ state, model, hash }: { state: State; model: st
           agent={agent}
           owner={state.owner}
           close={() => open('')}
-          record={(trace) => log((t) => [trace, ...t].slice(0, 30))}
+          record={(trace) => log((t) => [{ agent, trace }, ...t].slice(0, 30))}
+          showPath={() => {
+            open('')
+            inspect(undefined)
+            setDetail(true)
+          }}
         />
       )}
     </div>

@@ -1,3 +1,4 @@
+@import './canvas.css';
 .studio {
   display: flex;
   height: 100dvh;
@@ -153,106 +154,6 @@
   flex: 1;
   background: #f8faf8;
 }
-.st-canvas {
-  flex: 1;
-  min-width: 0;
-  position: relative;
-  overflow: hidden;
-  user-select: none;
-  touch-action: none;
-  cursor: grab;
-  background-color: #f6f9f7;
-  background-image: radial-gradient(#d4ded8 0.9px, transparent 1px);
-  background-size: 19px 19px;
-}
-.st-canvas:active {
-  cursor: grabbing;
-}
-.st-map {
-  position: absolute;
-  transform-origin: 0 0;
-}
-.st-links {
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  z-index: 1;
-}
-.st-node {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  background: white;
-  border: 1.4px solid #d3dfda;
-  border-radius: 14px;
-  box-shadow:
-    0 2px 5px #253f3409,
-    0 7px 16px #20403405;
-  gap: 11px;
-  padding: 0 15px;
-  text-align: left;
-  line-height: 1.48;
-}
-.st-node.chosen {
-  border-color: #278470;
-  box-shadow:
-    0 0 0 1px #278470,
-    0 0 0 5px #26977518,
-    0 8px 18px #215a4710;
-}
-.st-node:hover {
-  border-color: #50a18e;
-}
-.st-node.origin {
-  justify-content: center;
-  border-radius: 30px;
-  gap: 8px;
-  font-weight: 550;
-  font-size: 14px;
-}
-.st-node.origin svg {
-  width: 22px;
-  height: 22px;
-  color: #397969;
-}
-.st-node b {
-  display: block;
-  font-size: 14px;
-  font-weight: 620;
-}
-.st-node.assistant {
-  flex-direction: column;
-  justify-content: center;
-  gap: 14px;
-}
-.st-node-info,
-.st-meta {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.st-node-info > span:nth-child(2) {
-  min-width: 0;
-}
-.st-node-info b {
-  font-size: 16px;
-}
-.st-meta {
-  gap: 5px;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-  padding-top: 11px;
-  color: var(--secondary);
-  white-space: nowrap;
-}
-.st-meta svg {
-  margin-left: auto;
-  width: 14px;
-  height: 14px;
-}
 .st-tile {
   height: 38px;
   width: 38px;
@@ -304,43 +205,6 @@
   color: #698078;
   overflow-wrap: anywhere;
 }
-.st-count,
-.st-zoom {
-  position: absolute;
-  z-index: 2;
-  left: 22px;
-  color: #687b75;
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-}
-.st-count {
-  top: 20px;
-  gap: 8px;
-  padding: 5px 10px;
-  background: #f6f9f7e8;
-}
-.st-zoom {
-  bottom: 22px;
-  border: 1px solid #dbe4df;
-  border-radius: 10px;
-  background: #fff;
-  padding: 4px;
-  box-shadow: 0 3px 8px #163c3009;
-}
-.st-zoom button {
-  height: 29px;
-  min-width: 30px;
-  padding: 0 6px;
-}
-.st-zoom button:last-child {
-  border-left: 1px solid var(--rule);
-  padding: 0 9px 0 12px;
-  margin-left: 4px;
-}
-.st-zoom button svg {
-  width: 15px;
-}
 .st-panel {
   width: clamp(292px, 24vw, 355px);
   border-left: 1px solid var(--rule);
@@ -385,7 +249,7 @@
 }
 .st-form {
   padding: 22px 23px;
-  gap: 22px;
+  gap: 18px;
 }
 .st-form .sub,
 .st-form small,
@@ -393,7 +257,8 @@
   font-weight: 400;
 }
 .st-role {
-  margin-top: -10px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
   font-size: 12px;
 }
 .st-role .row {
@@ -425,7 +290,7 @@
 .st-bindings {
   margin-top: -9px;
   display: grid;
-  gap: 17px;
+  gap: 13px;
 }
 .st-bindings button > svg {
   width: 14px;
@@ -668,6 +533,8 @@
   }
   .st-rail:has(.st-nav a:first-child[aria-current]) .st-agents {
     display: flex;
+    grid-column: 1 / -1;
+    min-width: 0;
     margin-left: 36px;
     grid-row: 3;
   }
@@ -691,7 +558,7 @@
     display: block;
   }
   .st-canvas {
-    height: 365px;
+    height: clamp(520px, 66dvh, 600px);
     min-height: 0;
   }
   .st-panel {
@@ -703,14 +570,6 @@
   .st-form {
     padding: 16px 20px;
   }
-  .st-count {
-    top: 9px;
-    left: 10px;
-  }
-  .st-zoom {
-    bottom: 10px;
-    left: 12px;
-  }
   .st-page {
     padding: 20px 13px;
   }
@@ -719,24 +578,9 @@
   }
 }
 @media (max-width: 380px) {
-  .top nav {
-    gap: 6px;
-  }
-  .top nav button {
-    gap: 3px;
-    padding-inline: 2px;
-  }
   .st-bar {
     padding-inline: 8px;
   }
-}
-.compact .st-node.capability {
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-}
-.compact .st-node-info {
-  justify-content: center;
 }
 .st-rail .st-agents button {
   max-width: 100%;
