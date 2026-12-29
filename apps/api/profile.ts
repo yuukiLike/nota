@@ -1,11 +1,5 @@
 import { z } from 'zod'
-import {
-  noteTools,
-  wordTools,
-  vocabularyAgent,
-  type Profile,
-  type Workspace,
-} from '../../packages/agent/catalog.ts'
+import { noteTools, wordTools, vocabularyAgent, type Profile, type Workspace } from '@nota/agent/catalog'
 
 export const profile = z
   .object({

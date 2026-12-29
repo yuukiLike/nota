@@ -2,12 +2,22 @@
   "name": "@nota/agent",
   "private": true,
   "type": "module",
-  "scripts": {},
   "dependencies": {
     "@langchain/core": "1.5.7",
     "@langchain/langgraph": "1.8.2",
+    "@nota/memory": "workspace:*",
+    "@nota/speech": "workspace:*",
     "langchain": "1.6.14",
     "zod": "4.6.7"
   },
-  "exports": "./index.ts"
+  "exports": {
+    ".": "./index.ts",
+    "./catalog": "./catalog.ts",
+    "./types": "./types.ts",
+    "./graph": "./graph.ts",
+    "./tools": "./tools/index.ts",
+    "./providers": "./providers/index.ts",
+    "./local": "./providers/local.ts",
+    "./vocabulary": "./vocabulary.ts"
+  }
 }

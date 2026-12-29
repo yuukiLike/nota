@@ -1,0 +1,16 @@
+{
+  "name": "@nota/speech",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./asr": "./asr.ts",
+    "./voice": "./voice.ts",
+    "./audio": "./audio.ts",
+    "./wav": "./wav.ts",
+    "./errors": "./errors.ts"
+  },
+  "dependencies": {
+    "sherpa-onnx-node": "2.0.4",
+    "zod": "3.25.76"
+  }
+}

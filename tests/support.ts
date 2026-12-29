@@ -2,9 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:net'
-import { embedded, poolFor, migrate } from '../apps/api/postgres.ts'
+import { embedded, poolFor, migrate } from '@nota/database'
 import { createAPI, demoUsers } from '../apps/api/http.ts'
-import { localModel, prompt } from '../packages/agent/index.ts'
+import { localModel, prompt } from '@nota/agent'
 
 export async function port() {
   const server = createServer()

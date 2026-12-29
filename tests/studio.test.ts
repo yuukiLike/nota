@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { sandbox } from './support.ts'
 import { step } from '../apps/api/worker.ts'
-import { chatModel, InvalidOutput, localModel, runAgent, type Call } from '../packages/agent/index.ts'
-import { noteTools, type Workflows, type Workspace } from '../packages/agent/catalog.ts'
+import { chatModel, InvalidOutput, localModel, runAgent, type Call } from '@nota/agent'
+import { noteTools, type Workflows, type Workspace } from '@nota/agent/catalog'
 
 test('同一份工具权限约束模型请求和执行，越权请求不会进入查询', async (t) => {
   const capture: Record<string, any>[] = []

@@ -1,5 +1,7 @@
-import type { Profile } from '../../packages/agent/catalog.ts'
-import type { Pool } from 'pg'
+import type { Profile } from '@nota/agent/catalog'
+import type { Pool } from '@nota/database'
+import { searchBefore } from '@nota/memory'
+import { SpeechError } from '@nota/speech/errors'
 import { InvalidOutput, ServiceError, runAgent, type Model, type Result } from '@nota/agent'
 
 export type Engine = {
@@ -81,21 +83,16 @@ export async function step(pool: Pool, engine: Engine) {
       job.input,
       job.agent?.prompt ?? engine.system,
       engine.model,
-      async (query) => {
-        const rows = await pool.query(
-          "SELECT id,input AS text FROM nota_runs WHERE owner=$1 AND serial<$2 AND verified AND state='ready' " +
-            "AND result->'events'='[]'::jsonb AND strpos(lower(input),lower($3))>0 ORDER BY serial DESC LIMIT 5",
-          [job.owner, job.serial, query],
-        )
-        return rows.rows
-      },
+      searchBefore(pool, job.owner, job.serial),
       job.agent ?? undefined,
     )
   } catch (err) {
     await finish(
       pool,
       job,
-      err instanceof InvalidOutput || err instanceof ServiceError ? err.message : '处理异常，请重试',
+      err instanceof InvalidOutput || err instanceof ServiceError || err instanceof SpeechError
+        ? err.message
+        : '处理异常，请重试',
     )
     return true
   }

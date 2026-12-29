@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import type { Result } from '@nota/agent'
+import { searchSamples } from '@nota/memory'
 
 const id = z.string().regex(/^[\w-]{1,64}$/)
 const text = z.string().trim().min(1).max(2000)
@@ -61,15 +62,12 @@ export function loadSuite(path: URL | string = new URL('fixtures/suite.json', ro
 }
 
 export function makeSearch(suite: Suite, row: Sample) {
-  return async (query: string) =>
-    row.history
-      .flatMap((id) => {
-        const note = suite.notes[id]
-        return !note.otherUser && note.verified && note.text.toLowerCase().includes(query.toLowerCase())
-          ? [{ id, text: note.text }]
-          : []
-      })
-      .slice(0, 5)
+  return searchSamples(
+    row.history.flatMap((id) => {
+      const note = suite.notes[id]
+      return !note.otherUser && note.verified ? [{ id, text: note.text }] : []
+    }),
+  )
 }
 
 export function grade(expect: Sample['expect'], result: Result) {

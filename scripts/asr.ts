@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
-import { asrDirectory, localAsr, verifyAsr } from '../apps/api/local-asr.ts'
+import { asrDirectory, localAsr, verifyAsr } from '@nota/speech/asr'
 
 const release = 'sherpa-onnx-paraformer-zh-small-2024-03-09'
 const checksum = 'da92b3db5218c5be53aad53e57d1b6e63e7fc98a0e054fbdd6dbe18e9c6b1450'

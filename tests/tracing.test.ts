@@ -7,9 +7,9 @@ test('离线便签和词库不继承外部追踪，嵌套节点不发起网络�
   process.env.LANGSMITH_TRACING = 'true'
   process.env.LANGCHAIN_TRACING_V2 = 'true'
   process.env.LANGSMITH_ENDPOINT = 'http://127.0.0.1:1'
-  const { localModel, runAgent } = await import('../packages/agent/index.ts')
-  const { runVocabulary } = await import('../packages/agent/vocabulary.ts')
-  const { vocabularyAgent } = await import('../packages/agent/catalog.ts')
+  const { localModel, runAgent } = await import('@nota/agent')
+  const { runVocabulary } = await import('@nota/agent/vocabulary')
+  const { vocabularyAgent } = await import('@nota/agent/catalog')
   const note = await runAgent('查北辰', '', localModel(), async () => [{ id: '1', text: '北辰 12 套' }])
   const words = await runVocabulary(vocabularyAgent, '诺塔', 'Nota', async () => [])
   assert.equal(note.calls, 2)

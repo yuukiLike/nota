@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFileSync } from 'node:fs'
-import { validWav } from '../packages/agent/audio.ts'
+import { validWav } from '@nota/speech/audio'
 import { VoiceBuffer } from '../apps/mobile/pcm.ts'
 
 test('手机原始 PCM 以回调分块采集后，样本内容和 WAV 头逐字节相同', () => {

@@ -1,11 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { Pool, PoolClient } from 'pg'
 import { timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
-import { vocabularyAgent, type Word, type Workspace } from '../../packages/agent/catalog.ts'
-import { runVocabulary, suggestions } from '../../packages/agent/vocabulary.ts'
+import { vocabularyAgent, type Word, type Workspace } from '@nota/agent/catalog'
+import { runVocabulary, suggestions } from '@nota/agent/vocabulary'
 import { HttpError } from './ledger.ts'
-import { transaction } from './postgres.ts'
+import { transaction, type Pool, type PoolClient } from '@nota/database'
 import { withVocabulary } from './profile.ts'
 
 const identity = z.object({ id: z.string().uuid() }).strict()

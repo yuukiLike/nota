@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chatModel, InvalidOutput, provider, runAgent, ServiceError } from '../packages/agent/index.ts'
+import { chatModel, InvalidOutput, provider, runAgent, ServiceError } from '@nota/agent'
 
 const preset = { NOTA_MINIMAX_KEY: 'test-minimax-key' }
 

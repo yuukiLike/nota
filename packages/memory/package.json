@@ -1,0 +1,12 @@
+{
+  "name": "@nota/memory",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./retrieve.ts",
+    "./types": "./types.ts"
+  },
+  "dependencies": {
+    "@nota/database": "workspace:*"
+  }
+}

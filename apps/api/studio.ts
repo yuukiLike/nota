@@ -1,11 +1,12 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { Pool } from 'pg'
+import type { Pool } from '@nota/database'
+import { searchSamples } from '@nota/memory'
 import { z } from 'zod'
 import { InvalidOutput, localModel, noteFlow, runAgent } from '@nota/agent'
-import { noteTools, type Workspace } from '../../packages/agent/catalog.ts'
+import { noteTools, type Workspace } from '@nota/agent/catalog'
 import { HttpError } from './ledger.ts'
 
-import { runVocabulary, vocabularyFlow } from '../../packages/agent/vocabulary.ts'
+import { runVocabulary, vocabularyFlow } from '@nota/agent/vocabulary'
 import { profile, withVocabulary } from './profile.ts'
 const workspace = z
   .object({
@@ -87,8 +88,7 @@ export function registerStudio(
         input,
         agent.prompt,
         localModel(),
-        async (query) =>
-          history.toLowerCase().includes(query.toLowerCase()) ? [{ id: 'sample', text: history }] : [],
+        searchSamples([{ id: 'sample', text: history }]),
         agent,
         path,
       )

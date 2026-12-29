@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { accounts, demoUsers } from '../apps/api/http.ts'
-import { localAsr } from '../apps/api/local-asr.ts'
-import { localVoice, voiceKey, voiceModel } from '../apps/api/voice.ts'
+import { localAsr } from '@nota/speech/asr'
+import { localVoice, voiceKey, voiceModel } from '@nota/speech/voice'
 import { listDevices } from '../apps/bridge/serial.ts'
-import { provider } from '../packages/agent/index.ts'
+import { provider } from '@nota/agent'
 
 const installed = (name: string, flag = '--version') =>
   spawnSync(name, [flag], { stdio: 'ignore', timeout: 3000 }).status === 0

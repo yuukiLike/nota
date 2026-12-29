@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "agent": "node --import tsx apps/lab/agent/start.ts",
+    "agent": "node --import tsx examples/agent-loop/start.ts",
     "dev": "pnpm build && pnpm start",
     "dev:lab": "pnpm --filter @nota/lab build && node --import tsx --import ./scripts/env.mjs apps/lab/server.ts",
     "start": "node --import tsx --import ./scripts/env.mjs apps/api/start.ts",
@@ -20,7 +20,7 @@
     "test:web": "tsx tests/browser.ts",
     "proof": "tsx tests/quota.ts",
     "check": "pnpm typecheck && pnpm test && pnpm build && pnpm smoke && pnpm proof && pnpm test:web",
-    "format": "prettier --write apps packages tests scripts firmware/cli.ts",
+    "format": "prettier --write apps examples packages tests scripts firmware/cli.ts",
     "bridge": "node --import tsx --import ./scripts/env.mjs apps/bridge/main.ts",
     "firmware": "tsx firmware/cli.ts",
     "mobile": "pnpm --filter @nota/mobile start",
@@ -37,6 +37,13 @@
     "test:voice": "pnpm --filter @nota/web build && NOTA_TEST_VOICE=1 ONLY_WEB=1 tsx tests/browser.ts"
   },
   "devDependencies": {
+    "@nota/agent": "workspace:*",
+    "@nota/client": "workspace:*",
+    "@nota/database": "workspace:*",
+    "@nota/evals": "workspace:*",
+    "@nota/memory": "workspace:*",
+    "@nota/speech": "workspace:*",
+    "@nota/suno": "workspace:*",
     "@types/node": "^24.10.1",
     "@types/pg": "8.23.1",
     "@types/react": "19.3.3",

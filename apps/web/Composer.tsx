@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Headphones, Send, FileAudio2, Mic, Square, X, LoaderCircle, Smartphone } from 'lucide-react'
 import { message, request, Modal } from '@nota/ui'
-import { Proofread } from './Proofread.tsx'
+import { Proofread } from '@nota/ui/proofread'
 import { useRecorder } from './useRecorder.ts'
 import { normalize } from '@nota/ui/audio'
 

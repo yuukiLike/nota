@@ -1,14 +1,17 @@
 import { readFileSync } from 'node:fs'
-import { ServiceError, validWav } from '@nota/agent'
+import { ServiceError } from '@nota/agent'
+import { validWav } from '@nota/speech/audio'
+import { SpeechError } from '@nota/speech/errors'
+import type { VoiceEngine } from '@nota/speech/voice'
 import fastify, { type FastifyRequest } from 'fastify'
 import serve from '@fastify/static'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import type { Pool } from 'pg'
+import type { Pool } from '@nota/database'
 import { admit, decide, digest, getRun, historyPage, HttpError, state } from './ledger.ts'
 import { checkOwner, credentials, registerDevices, throttle } from './devices.ts'
-import { registerVoice, type VoiceEngine } from './voice.ts'
+import { registerVoice } from './voice.ts'
 import { registerVocabulary } from './vocabulary.ts'
 import { registerStudio } from './studio.ts'
 import { processing, type Engine } from './worker.ts'
@@ -122,6 +125,10 @@ export function createAPI(
   })
   app.setErrorHandler((error, req, reply) => {
     if (error instanceof HttpError) return reply.code(error.status).send({ error: error.message })
+    if (error instanceof SpeechError) {
+      const status = { invalid: 400, insufficient: 422, unreadable: 409, unavailable: 503 }
+      return reply.code(status[error.reason]).send({ error: error.message })
+    }
     if (
       error instanceof z.ZodError ||
       (error instanceof Error && 'statusCode' in error && Number(error.statusCode) < 500)

@@ -1,7 +1,6 @@
-import type { Pool, PoolClient } from 'pg'
 import { createHash } from 'node:crypto'
 import { selectedAgent } from './profile.ts'
-import { transaction } from './postgres.ts'
+import { transaction, type Pool, type PoolClient } from '@nota/database'
 
 export class HttpError extends Error {
   status: number

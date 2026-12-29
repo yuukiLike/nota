@@ -9,17 +9,9 @@ import {
   provider,
   type Result,
   type Message,
-} from '../packages/agent/index.ts'
-import {
-  evaluate,
-  defaults,
-  loadSuite,
-  grade,
-  audioFile,
-  summarize,
-  type Attempt,
-} from '../packages/evals/index.ts'
-import { makeSearch, transcriptDiff } from '../packages/evals/suite.ts'
+} from '@nota/agent'
+import { evaluate, defaults, loadSuite, grade, audioFile, summarize, type Attempt } from '@nota/evals'
+import { makeSearch, transcriptDiff } from '@nota/evals/suite'
 import { createLab } from '../apps/lab/server.ts'
 
 const suite = loadSuite()

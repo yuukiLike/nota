@@ -12,6 +12,6 @@
     "resolveJsonModule": true,
     "skipLibCheck": true
   },
-  "include": ["apps", "packages", "tests", "firmware/cli.ts", "scripts"],
+  "include": ["apps", "examples", "packages", "tests", "firmware/cli.ts", "scripts"],
   "exclude": ["apps/mobile", "node_modules", "**/dist"]
 }

@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@nota/client": "workspace:*",
+    "@nota/speech": "workspace:*",
     "serialport": "13.0.0"
   }
 }

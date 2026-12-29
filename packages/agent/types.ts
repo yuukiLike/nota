@@ -1,4 +1,7 @@
-export type Note = { id: string; text: string }
+import type { Note } from '@nota/memory/types'
+
+export type { Note, Search } from '@nota/memory/types'
+
 export type Event =
   | { tool: 'search_notes'; query: string; ids: string[] }
   | { tool: 'create_todo'; title: string; sourceIds: string[] }
@@ -11,7 +14,6 @@ export type Result = {
   calls: number
 }
 
-export type Search = (query: string) => Promise<Note[]>
 export type Call = { id: string; type: 'function'; function: { name: string; arguments: string } }
 export type Message = {
   role: 'system' | 'user' | 'assistant' | 'tool'

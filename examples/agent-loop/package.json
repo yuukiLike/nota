@@ -1,0 +1,19 @@
+{
+  "name": "@nota/agent-loop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --import tsx start.ts"
+  },
+  "dependencies": {
+    "@nota/agent": "workspace:*",
+    "lucide-react": "1.66.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "7.3.8",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
+}

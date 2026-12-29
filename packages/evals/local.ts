@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { validWav } from '@nota/agent'
+import { validWav } from '@nota/speech/audio'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Suite } from './suite.ts'

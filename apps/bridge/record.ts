@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 
-import { pcmWav } from '../../packages/agent/audio.ts'
+import { pcmWav } from '@nota/speech/audio'
 
 export type Capture = { audio: Promise<Buffer>; stop: () => void; cancel: () => void }
 export function capture(): Capture {

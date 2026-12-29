@@ -1,9 +1,8 @@
 import { createHmac, randomBytes } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { Pool } from 'pg'
 import { z } from 'zod'
 import { HttpError } from './ledger.ts'
-import { transaction } from './postgres.ts'
+import { transaction, type Pool } from '@nota/database'
 import { processing, type Engine } from './worker.ts'
 
 export type BrowserAuth = (req: FastifyRequest) => Promise<string>

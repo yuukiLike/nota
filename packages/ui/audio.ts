@@ -1,4 +1,4 @@
-import { wavHeader } from '../client/wav.ts'
+import { wavHeader } from '@nota/speech/wav'
 // Normalize browser codecs and imported clips before submitting to Nota.
 export async function normalize(file: Blob) {
   if (!file.size || file.size > 12_000_000) throw Error('录音为空或文件超过 12 MB')

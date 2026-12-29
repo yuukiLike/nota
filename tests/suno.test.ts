@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test, { type TestContext } from 'node:test'
-import { connectSuno, prepareOriginal, SunoError } from '../packages/suno/index.ts'
-import { endpoint, sunoFetch } from '../packages/suno/oauth.ts'
+import { connectSuno, prepareOriginal, SunoError } from '@nota/suno'
+import { endpoint, sunoFetch } from '@nota/suno/oauth'
 
 const issuer = 'https://studio-api-prod.suno.com/api/v2/external/oauth'
 const tool = {

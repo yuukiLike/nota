@@ -1,6 +1,6 @@
-export { wavHeader } from './wav.ts'
+export { wavHeader } from '@nota/speech/wav'
 // No Node imports at runtime. This module also ships in the Expo bundle.
-import type { Result } from '../agent/types.ts'
+import type { Result } from '@nota/agent/types'
 
 export type Run = {
   agent_name?: string | null

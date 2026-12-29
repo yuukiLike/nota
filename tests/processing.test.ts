@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createAPI } from '../apps/api/http.ts'
 import { step } from '../apps/api/worker.ts'
-import { serverUrl } from '../packages/client/index.ts'
+import { serverUrl } from '@nota/client'
 import { sandbox } from './support.ts'
 
 test('手机只向本机或指定 HTTPS 源发送凭据', () => {

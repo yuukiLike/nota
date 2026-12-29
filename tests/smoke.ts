@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { ApiError, NotaClient, pair, pairBoard } from '../packages/client/index.ts'
-import { pcmWav } from '../packages/agent/audio.ts'
+import { ApiError, NotaClient, pair, pairBoard } from '@nota/client'
+import { pcmWav } from '@nota/speech/audio'
 import { step } from '../apps/api/worker.ts'
 import { sandbox } from './support.ts'
 

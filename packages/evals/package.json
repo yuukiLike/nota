@@ -5,7 +5,12 @@
   "scripts": {},
   "dependencies": {
     "@nota/agent": "workspace:*",
+    "@nota/memory": "workspace:*",
+    "@nota/speech": "workspace:*",
     "zod": "3.25.76"
   },
-  "exports": "./index.ts"
+  "exports": {
+    ".": "./index.ts",
+    "./suite": "./suite.ts"
+  }
 }

@@ -19,17 +19,17 @@ import {
   LogOut,
 } from 'lucide-react'
 import { Brand, Modal, Failure, request, message, time } from '@nota/ui'
-import type { State } from '../../packages/client/index.ts'
+import type { State } from '@nota/client'
 import { Conversations, RunItem } from './Conversations.tsx'
 import Devices, { type Voice } from './Devices.tsx'
 import Composer from './Composer.tsx'
 import '@nota/ui/style.css'
 import './web.css'
 import './sketch/paper.css'
-import { inStudio } from './studio/views.ts'
+import { inStudio } from '@nota/studio/routes'
 
 const Cover = React.lazy(() => import('./sketch/Cover.tsx'))
-const loadStudio = () => import('./studio/Studio.tsx')
+const loadStudio = () => import('@nota/studio')
 const Studio = React.lazy(loadStudio)
 const prepareStudio = () => void loadStudio().catch(() => {})
 

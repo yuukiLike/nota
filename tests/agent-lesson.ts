@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
-import { startLesson } from '../apps/lab/agent/start.ts'
+import { startLesson } from '../examples/agent-loop/start.ts'
 
 const app = await startLesson(0)
 try {

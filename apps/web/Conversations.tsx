@@ -14,7 +14,7 @@ import {
   MessagesSquare,
 } from 'lucide-react'
 import { time, request, message } from '@nota/ui'
-import type { Run, State } from '../../packages/client/index.ts'
+import type { Run, State } from '@nota/client'
 import { CompareVoice } from './Devices.tsx'
 
 function status(r: Run) {

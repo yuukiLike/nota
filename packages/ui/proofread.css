@@ -1,0 +1,10 @@
+.lex-suggestions {
+  font-size: 13px;
+}
+.lex-apply {
+  background: var(--light);
+  color: var(--accent);
+  padding: 6px 12px;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}

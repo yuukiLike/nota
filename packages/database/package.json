@@ -1,0 +1,10 @@
+{
+  "name": "@nota/database",
+  "private": true,
+  "type": "module",
+  "exports": "./postgres.ts",
+  "dependencies": {
+    "embedded-postgres": "17.12.0-beta.19",
+    "pg": "8.23.1"
+  }
+}

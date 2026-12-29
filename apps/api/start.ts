@@ -1,9 +1,9 @@
 import { localModel, chatModel, prompt, provider, transcribe } from '@nota/agent'
 import { startLab } from '@nota/lab'
-import { openDatabase, poolFor, migrate } from './postgres.ts'
+import { openDatabase, poolFor, migrate } from '@nota/database'
 import { worker, type Engine } from './worker.ts'
-import { localAsr } from './local-asr.ts'
-import { localVoice } from './voice.ts'
+import { localAsr } from '@nota/speech/asr'
+import { localVoice } from '@nota/speech/voice'
 import { accounts, createAPI } from './http.ts'
 
 const users = accounts()

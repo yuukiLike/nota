@@ -4,14 +4,16 @@ import type { Flow } from './catalog.ts'
 
 // Nested graph nodes re-read these flags. Disable implicit tracing/logging
 // once in the Nota process, before any private drafts reach a graph.
-for (const key of [
-  'LANGCHAIN_TRACING',
-  'LANGCHAIN_TRACING_V2',
-  'LANGSMITH_TRACING',
-  'LANGSMITH_TRACING_V2',
-  'LANGCHAIN_VERBOSE',
-])
-  delete process.env[key]
+if (typeof process !== 'undefined' && process.env) {
+  for (const key of [
+    'LANGCHAIN_TRACING',
+    'LANGCHAIN_TRACING_V2',
+    'LANGSMITH_TRACING',
+    'LANGSMITH_TRACING_V2',
+    'LANGCHAIN_VERBOSE',
+  ])
+    delete process.env[key]
+}
 
 export { Annotation, END, START, StateGraph } from '@langchain/langgraph'
 

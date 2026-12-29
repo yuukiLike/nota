@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
-import { checkModel, localVoice, similar, unit, voiceKey, voiceModel } from '../apps/api/voice.ts'
+import { checkModel, localVoice, similar, unit, voiceKey, voiceModel } from '@nota/speech/voice'
 
 if (process.argv.includes('--setup')) {
   mkdirSync(new URL('.', voiceKey), { recursive: true, mode: 0o700 })

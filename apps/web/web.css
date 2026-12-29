@@ -467,16 +467,6 @@ footer.row {
   }
 }
 
-.lex-suggestions {
-  font-size: 13px;
-}
-.lex-apply {
-  background: var(--light);
-  color: var(--accent);
-  padding: 6px 12px;
-  border-radius: 7px;
-  overflow-wrap: anywhere;
-}
 .composer .lex-actions {
   border-top: 0;
   padding: 0 0 9px 0;
