@@ -1,4 +1,6 @@
+import { z } from 'zod'
 import type { Analysis, Correction, Profile, Trace, Word } from './catalog.ts'
+import { Annotation, describeGraph, END, recordNodes, START, StateGraph } from './runtime.ts'
 
 export const wordKey = (text: string) => text.normalize('NFKC').trim().toLowerCase()
 export const spellings = (word: Pick<Word, 'term' | 'aliases'>) =>
@@ -64,16 +66,8 @@ function replacements(before: string, after: string) {
   return pairs.slice(0, 12)
 }
 
-export function runVocabulary(agent: Profile, before: string, after: string, words: Word[]): Analysis {
-  const candidates: Correction[] = []
+function searchVocabulary(pairs: Correction[], words: Word[]) {
   const events: Trace['events'] = []
-  const finish = (summary: string, calls: number): Analysis => ({
-    candidates,
-    trace: { name: agent.name, input: before + ' → ' + after, summary, events, calls },
-  })
-  const pairs = replacements(before, after)
-  if (!pairs.length) return finish('未发现明确的名称纠错。其他词语可以手动添加。', 0)
-  if (!agent.tools.includes('search_vocabulary')) return finish('查询词库权限已关闭，无法查重。', 0)
   const occupied = new Set(words.flatMap(spellings))
   const available: Correction[] = []
   for (const pair of pairs) {
@@ -88,13 +82,76 @@ export function runVocabulary(agent: Profile, before: string, after: string, wor
       keys.forEach((key) => occupied.add(key))
     }
   }
-  if (!available.length) return finish('词或别名已存在，可编辑原词条。', 1)
-  if (!agent.tools.includes('propose_word')) return finish('提议新词权限已关闭。', 1)
-  for (const pair of available) {
-    candidates.push(pair)
-    events.push({ tool: 'propose_word', detail: pair.alias + ' → ' + pair.term })
+  return { available, events }
+}
+
+type ReadWords = () => Promise<Word[]>
+const State = Annotation.Root({
+  before: Annotation<string>(),
+  after: Annotation<string>(),
+  pairs: Annotation<Correction[]>(),
+  candidates: Annotation<Correction[]>(),
+  events: Annotation<Trace['events']>(),
+  summary: Annotation<string>(),
+  calls: Annotation<number>(),
+})
+const Context = z.object({ tools: z.array(z.string()), readWords: z.custom<ReadWords>() })
+
+// Keep extraction deterministic. Run one account-scoped lookup for the whole batch.
+const vocabulary = new StateGraph({ state: State, context: Context })
+  .addNode('extract', ({ before, after }, { context }) => {
+    const pairs = replacements(before, after)
+    if (!pairs.length) return { summary: '未发现明确的名称纠错。其他词语可以手动添加。' }
+    if (!context!.tools.includes('search_vocabulary'))
+      return { summary: '查询词库权限已关闭，无法查重。' }
+    return { pairs }
+  })
+  .addNode('search_vocabulary', async ({ pairs }, { context }) => {
+    const { readWords, tools } = context!
+    const { available, events } = searchVocabulary(pairs, await readWords())
+    const result = { calls: 1, events }
+    if (!available.length) return { ...result, summary: '词或别名已存在，可编辑原词条。' }
+    if (!tools.includes('propose_word')) return { ...result, summary: '提议新词权限已关闭。' }
+    return { ...result, pairs: available }
+  })
+  .addNode('propose_word', ({ pairs, events }) => ({
+    candidates: pairs,
+    events: [
+      ...events,
+      ...pairs.map(({ alias, term }) => ({ tool: 'propose_word', detail: alias + ' → ' + term })),
+    ],
+    summary: '发现 ' + pairs.length + ' 个候选，需本人确认。',
+    calls: 2,
+  }))
+  .addEdge(START, 'extract')
+  .addConditionalEdges('extract', ({ summary }) => (summary ? END : 'search_vocabulary'), [
+    END,
+    'search_vocabulary',
+  ])
+  .addConditionalEdges('search_vocabulary', ({ summary }) => (summary ? END : 'propose_word'), [
+    END,
+    'propose_word',
+  ])
+  .addEdge('propose_word', END)
+  .compile()
+
+export const vocabularyFlow = () => describeGraph(vocabulary)
+
+export async function runVocabulary(
+  agent: Profile,
+  before: string,
+  after: string,
+  readWords: ReadWords,
+  path?: string[],
+): Promise<Analysis> {
+  const { candidates, events, summary, calls } = await vocabulary.invoke(
+    { before, after, calls: 0, events: [], candidates: [] },
+    { context: { tools: agent.tools, readWords }, callbacks: recordNodes(path) },
+  )
+  return {
+    candidates,
+    trace: { name: agent.name, input: before + ' → ' + after, summary, events, calls },
   }
-  return finish('发现 ' + candidates.length + ' 个候选，需本人确认。', 2)
 }
 
 // Prefer longer aliases at a shared start. Keep the original text until the user applies a suggestion.

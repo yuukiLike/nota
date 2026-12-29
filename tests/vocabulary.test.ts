@@ -6,15 +6,16 @@ import { sandbox } from './support.ts'
 
 const before = '今天用扣得克斯开发诺塔。'
 const after = '今天用 Codex 开发 Nota。'
-test('词库助手 · 多处纠错和姓名变更可提议，时间、数量和纯增删跳过', () => {
-  const run = (a: string, b: string) => runVocabulary(vocabularyAgent, a, b, []).candidates
-  assert.deepEqual(run(before, after), [
+test('词库助手 · 多处纠错和姓名变更可提议，时间、数量和纯增删跳过', async () => {
+  const run = async (a: string, b: string) =>
+    (await runVocabulary(vocabularyAgent, a, b, async () => [])).candidates
+  assert.deepEqual(await run(before, after), [
     { term: 'Codex', alias: '扣得克斯' },
     { term: 'Nota', alias: '诺塔' },
   ])
-  assert.deepEqual(run('正在试用诺塔', '正在试用 Nota。'), [{ term: 'Nota', alias: '诺塔' }])
-  assert.deepEqual(run('北城项目', '北辰项目'), [{ term: '北辰', alias: '北城' }])
-  assert.deepEqual(run('去找小玲', '去找小林'), [{ term: '小林', alias: '小玲' }])
+  assert.deepEqual(await run('正在试用诺塔', '正在试用 Nota。'), [{ term: 'Nota', alias: '诺塔' }])
+  assert.deepEqual(await run('北城项目', '北辰项目'), [{ term: '北辰', alias: '北城' }])
+  assert.deepEqual(await run('去找小玲', '去找小林'), [{ term: '小林', alias: '小玲' }])
   for (const [a, b] of [
     ['明天去杭州', '后天去杭州'],
     ['十个项目', '五个项目'],
@@ -24,12 +25,40 @@ test('词库助手 · 多处纠错和姓名变更可提议，时间、数量和�
     ['去杭州', '去杭州。'],
     ['原话', '原话'],
   ])
-    assert.deepEqual(run(a, b), [])
+    assert.deepEqual(await run(a, b), [])
   const entries = [{ term: 'Codex', aliases: ['扣得', '扣得克斯', 'ctx'], confirmed: true }] as Word[]
   assert.deepEqual(suggestions(entries, '  扣得克斯 ictx ctx'), [
     { term: 'Codex', alias: '扣得克斯', start: 2 },
     { term: 'Codex', alias: 'ctx', start: 12 },
   ])
+})
+
+test('词库图 · 无候选或无查询权限不读取词库，查重和提议分别受控', async () => {
+  let reads = 0
+  const lookup = async () => {
+    reads++
+    return [{ term: 'Codex', aliases: ['扣得克斯'], confirmed: false }] as Word[]
+  }
+  const run = (tools: string[]) => runVocabulary({ ...vocabularyAgent, tools }, before, after, lookup)
+  const unchanged = await runVocabulary(vocabularyAgent, before, before, lookup)
+  const denied = await run(['propose_word'])
+  assert.equal(unchanged.trace.calls, 0)
+  assert.deepEqual(denied.trace.events, [])
+  assert.deepEqual(denied.candidates, [])
+  assert.equal(reads, 0)
+  const readOnly = await run(['search_vocabulary'])
+  assert.equal(readOnly.trace.calls, 1)
+  assert.deepEqual(readOnly.candidates, [])
+  assert.equal(reads, 1)
+  const allowed = await run(vocabularyAgent.tools)
+  assert.equal(reads, 2)
+  assert.deepEqual(allowed.candidates, [{ term: 'Nota', alias: '诺塔' }])
+  assert.equal(allowed.trace.calls, 2)
+  assert.ok(!('path' in allowed.trace))
+  assert.deepEqual(
+    allowed.trace.events.map((e) => e.tool),
+    ['search_vocabulary', 'search_vocabulary', 'propose_word'],
+  )
 })
 
 test('词库 · 账号权限、并发查重、草稿与正式校对隔离、旧版本拒绝和关闭工具', async (t) => {
@@ -65,6 +94,13 @@ test('词库 · 账号权限、并发查重、草稿与正式校对隔离、旧�
   assert.equal((await send('studio', { ...studio, active: 'vocabulary' }, a, 'PUT')).status, 400)
   const trial = await send('studio/test', { input: after, history: before, agent: vocabularyAgent })
   assert.equal(trial.data.events[0].tool, 'search_vocabulary')
+  assert.deepEqual(trial.data.path, ['extract', 'search_vocabulary', 'propose_word'])
+  const amount = await send('studio/test', {
+    input: '最后要 8 束。',
+    history: '最后要 18 束。',
+    agent: vocabularyAgent,
+  })
+  assert.deepEqual(amount.data.path, ['extract'])
   assert.equal((await list()).length, 0)
   const pair = await Promise.all([analyze(), analyze()])
   assert.deepEqual(pair.map((r) => r.data.candidates.length).sort(), [0, 2])

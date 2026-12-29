@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { InvalidOutput, ServiceError, tools, type Model } from './index.ts'
+import { InvalidOutput, ServiceError, type Model } from './types.ts'
+import { tools } from './tools.ts'
 
 const miniMax = { cn: 'https://api.minimax.cn/v1', global: 'https://api.minimax.io/v1' }
 

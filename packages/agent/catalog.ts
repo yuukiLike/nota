@@ -78,11 +78,17 @@ export type Analysis = { trace: Trace; candidates: Correction[] }
 
 export type Profile = { id: string; name: string; prompt: string; rounds: number; tools: string[] }
 export type Workspace = { revision: number; active: string; agents: Profile[] }
+export type Flow = {
+  nodes: string[]
+  edges: { source: string; target: string; conditional: boolean }[]
+}
+export type Workflows = { notes: Flow; vocabulary: Flow }
 export type Trace = {
   name: string
   input: string
   summary: string
   events: { tool: string; detail: string }[]
   calls: number
+  path?: string[]
   error?: boolean
 }

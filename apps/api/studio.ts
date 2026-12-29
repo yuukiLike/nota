@@ -1,11 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import { z } from 'zod'
-import { InvalidOutput, localModel, runAgent } from '@nota/agent'
+import { InvalidOutput, localModel, noteFlow, runAgent } from '@nota/agent'
 import { noteTools, type Workspace } from '../../packages/agent/catalog.ts'
 import { HttpError } from './ledger.ts'
 
-import { runVocabulary } from '../../packages/agent/vocabulary.ts'
+import { runVocabulary, vocabularyFlow } from '../../packages/agent/vocabulary.ts'
 import { profile, withVocabulary } from './profile.ts'
 const workspace = z
   .object({
@@ -25,6 +25,9 @@ function initial(system: string): Workspace {
   }
 }
 
+// The same two compiled graphs serve every account. Permissions stay per profile.
+const workflows = { notes: await noteFlow(), vocabulary: await vocabularyFlow() }
+
 export function registerStudio(
   app: FastifyInstance,
   pool: Pool,
@@ -35,7 +38,11 @@ export function registerStudio(
     const owner = await browser(req)
     const { rows } = await pool.query('SELECT studio FROM nota_accounts WHERE id=$1', [owner])
     const defaults = withVocabulary(initial(system))
-    return { workspace: withVocabulary(rows[0].studio ?? defaults), defaults: defaults.agents }
+    return {
+      workspace: withVocabulary(rows[0].studio ?? defaults),
+      defaults: defaults.agents,
+      workflows,
+    }
   })
   app.put('/api/studio', async (req) => {
     const owner = await browser(req)
@@ -71,15 +78,21 @@ export function registerStudio(
       .strict()
       .parse(req.body)
     try {
-      if (agent.id === 'vocabulary') return runVocabulary(agent, history, input, []).trace
-      return await runAgent(
+      const path: string[] = []
+      if (agent.id === 'vocabulary') {
+        const { trace } = await runVocabulary(agent, history, input, async () => [], path)
+        return { ...trace, path }
+      }
+      const result = await runAgent(
         input,
         agent.prompt,
         localModel(),
         async (query) =>
           history.toLowerCase().includes(query.toLowerCase()) ? [{ id: 'sample', text: history }] : [],
         agent,
+        path,
       )
+      return { ...result, path }
     } catch (e) {
       if (e instanceof InvalidOutput) throw new HttpError(422, e.message)
       throw e

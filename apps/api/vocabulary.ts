@@ -61,8 +61,7 @@ export function registerVocabulary(
     const { before, after } = z.object({ before: text, after: text }).strict().parse(req.body)
     return change(req, async (db, owner, studio) => {
       const agent = settings(studio)
-      const words = agent.tools.includes('search_vocabulary') ? await list(db, owner) : []
-      const result = runVocabulary(agent, before, after, words)
+      const result = await runVocabulary(agent, before, after, () => list(db, owner))
       // Save only the proposed fragments. The source sentence stays out of the vocabulary.
       for (const pair of result.candidates) {
         await db.query(
