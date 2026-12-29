@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-使用 Node.js 24、pnpm 11 和普通系统账号。
+使用 [Node.js 24.22.3](.node-version)、[pnpm 11.14.0](package.json) 和普通系统账号。安装时按锁文件还原所有依赖。
 
 ```sh
 pnpm install --frozen-lockfile

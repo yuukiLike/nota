@@ -2,6 +2,7 @@ packages:
   - apps/*
   - examples/*
   - packages/*
+saveExact: true
 allowBuilds:
   esbuild: true
   '@embedded-postgres/darwin-arm64': true
