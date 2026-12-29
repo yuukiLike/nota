@@ -24,7 +24,7 @@ config:
 ---
 flowchart TB
     web("网页 / iPhone") <-->|上传录音，查看便签| api["Fastify 接口"]
-    atom("wtf按键") -->|Mac 录音| api
+    esp32("ESP32 设备按键") -->|Mac 录音| api
     api <--> db[("PostgreSQL<br/>任务、便签和额度")]
     db <--> worker
 
@@ -110,44 +110,16 @@ flowchart TB
 >
 > 你会怎么设计这条链路？
 
-我会把上传和处理拆开。服务端按账号和录音 ID 去重，在同一个事务里预占额度、保存录音、把任务写入 PostgreSQL。提交成功就返回任务编号，用户可以离开页面。网络不好时，用原编号重传不会重复扣次数。
-
-后台 Worker 先调 ASR，转写完就把原话存下来，再交给大模型整理。比如转写花了两分钟，最后生成摘要时超时了，用户仍然能看到原话，也不用重新录一遍。
-
-原型里，Worker 中断后，其他 Worker 可以接手，沿用已保存的结果。我还会给长任务加续期机制，遇到接口超时或限流时，只重试出错的那一步，逐次拉长间隔。超过重试上限就退还额度，告诉用户卡在哪一步，允许手动重试。
-
-处理完成后，网页通过 SSE 收到更新，App 在前台通过长轮询同步。用户重新打开页面也能查到结果。
+每条录音都是独立的 id，没网就存在本地、网速慢也不要紧。
+设备录音，作为单一数据源。
+如果多次没成功，提示超时，并且不扣额度？
 
 ```mermaid
----
-config:
-  theme: base
-  themeVariables:
-    lineColor: "#537963"
-    edgeLabelBackground: "#FFFFFF"
-    dropShadow: none
-  flowchart:
-    wrappingWidth: 260
-    minNodeWidth: 182
-    rankSpacing: 26
-    nodeSpacing: 42
-    padding: 12
-    curve: basis
----
-flowchart TB
-    upload("上传录音和唯一 ID") --> queue["去重并预占额度<br/>保存录音和任务"]
-    queue --> receipt("返回任务编号<br/>显示处理中")
-    queue --> asr["<b>Worker 调用 ASR</b><br/>超时或限流时重试转写"]
-    asr -->|转写成功| text["保存原话"]
-    text --> ai["<b>大模型整理摘要和待办</b><br/>超时或限流时只重试整理"]
-    ai -->|整理成功| result("保存结果<br/>通知客户端更新")
-    asr -.->|重试后仍失败| fail("保留录音和已有转写<br/>提示原因并退还额度")
-    ai -.->|重试后仍失败| fail
+flowchart LR
+    upload(上传录音) --> queue[排队] --> asr[转写，保存原文]
+    asr --> ai[AI 总结] --> result(展示便签)
 
-    classDef service fill:#E6F6EB,stroke:#359157,color:#203128
-    classDef client fill:#F5FAF7,stroke:#709A80,color:#203128
-    class queue,asr,text,ai service
-    class upload,receipt,result,fail client
+    classDef default fill:#E6F6EB,stroke:#359157,color:#203128
 ```
 
 ## T8. 数据模型（300 字以内）
