@@ -7,7 +7,23 @@ export function useRecorder(onClip: (blob: Blob) => void, onError: (reason: stri
   const [recording, setRecording] = useState(false)
   const session = useRef<AbortController | null>(null)
   const recorder = useRef<MediaRecorder | null>(null)
-  useEffect(() => () => session.current?.abort(), [])
+  useEffect(() => {
+    // The composer stays mounted during a Studio visit to keep unsent corrections.
+    function leave() {
+      if (recorder.current?.state === 'recording') {
+        recorder.current.stop()
+      } else if (!recorder.current && session.current) {
+        session.current.abort()
+        session.current = null
+        setPending(false)
+      }
+    }
+    window.addEventListener('hashchange', leave)
+    return () => {
+      window.removeEventListener('hashchange', leave)
+      session.current?.abort()
+    }
+  }, [])
   async function record() {
     if (recorder.current?.state === 'recording') {
       recorder.current.stop()

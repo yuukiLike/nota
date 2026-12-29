@@ -31,7 +31,51 @@ export const noteTools: Capability[] = [
   },
 ]
 
-export const catalog = noteTools
+export const wordTools: Capability[] = [
+  {
+    id: 'search_vocabulary',
+    label: '查询词库',
+    access: 'read',
+    description: '在本账号查找规范词和别名。提取候选时同时检查待确认项，校对时仅使用已收录词条。',
+    properties: {
+      query: { type: 'string', description: '待查询的词、别名或待校对文本' },
+    },
+  },
+  {
+    id: 'propose_word',
+    label: '提议新词',
+    access: 'propose',
+    description: '仅提议本次纠错中出现且尚未收录的词对。需要本人核对后才用于校对。',
+    properties: {
+      term: { type: 'string', description: '用户纠正后的规范写法' },
+      alias: { type: 'string', description: '纠正前的转写片段' },
+    },
+  },
+]
+export const catalog = [...noteTools, ...wordTools]
+export const vocabularyAgent: Profile = {
+  id: 'vocabulary',
+  name: '词库助手',
+  prompt:
+    '从转写纠错中提取英文词名和有明确称谓的中文名称，查重后交给本人确认。普通时间和数量改动不提议。',
+  rounds: 2,
+  tools: wordTools.map((t) => t.id),
+}
+export const categories = ['通用', '项目', '人名', '地名', '产品', '术语'] as const
+export type Word = {
+  id: string
+  term: string
+  aliases: string[]
+  category: (typeof categories)[number]
+  context: string
+  source: 'manual' | 'correction'
+  confirmed: boolean
+  revision: number
+  updated: string
+}
+export type Correction = { term: string; alias: string }
+export type Analysis = { trace: Trace; candidates: Correction[] }
+
 export type Profile = { id: string; name: string; prompt: string; rounds: number; tools: string[] }
 export type Workspace = { revision: number; active: string; agents: Profile[] }
 export type Trace = {

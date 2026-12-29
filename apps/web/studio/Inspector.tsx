@@ -1,5 +1,11 @@
 import { Check, ChevronRight, RotateCcw, SlidersHorizontal, Trash2, X } from 'lucide-react'
-import { catalog, noteTools, type Capability, type Profile } from '../../../packages/agent/catalog.ts'
+import {
+  catalog,
+  noteTools,
+  wordTools,
+  type Capability,
+  type Profile,
+} from '../../../packages/agent/catalog.ts'
 import { Tile } from './Graph.tsx'
 
 export function ToolInfo({ item }: { item: Capability }) {
@@ -50,7 +56,8 @@ export default function Inspector({
   activate,
   remove,
 }: PanelProps) {
-  const available = noteTools
+  const words = agent.id === 'vocabulary'
+  const available = words ? wordTools : noteTools
   const capability = catalog.find((t) => t.id === tool)
   const toggle = (id: string) =>
     edit({
@@ -105,42 +112,60 @@ export default function Inspector({
               onChange={(e) => edit({ ...agent, name: e.target.value })}
             />
           </label>
-          <div className="row spread st-role">
-            {active ? (
-              <span className="row good">
-                <Check />
-                默认处理新便签
-              </span>
-            ) : (
-              <button className="good" onClick={activate}>
-                设为默认 Agent
-              </button>
-            )}
-            <small>{model}</small>
-          </div>
-          <label>
-            系统指令
-            <textarea
-              rows={6}
-              maxLength={6000}
-              value={agent.prompt}
-              onChange={(e) => edit({ ...agent, prompt: e.target.value })}
-            />
-          </label>
-          {model === '离线规则' && <small className="st-hint">系统指令仅在真实模型下生效。</small>}
-          <label className="st-rounds">
-            调用上限
-            <select
-              value={agent.rounds}
-              onChange={(e) => edit({ ...agent, rounds: Number(e.target.value) })}
-            >
-              {[1, 2, 3].map((r) => (
-                <option key={r} value={r}>
-                  {r} 轮
-                </option>
-              ))}
-            </select>
-          </label>
+          {words ? (
+            <>
+              <div className="row spread st-role">
+                <span>本机规则</span>
+                <a className="good row" href="#vocabulary">
+                  管理词库 <ChevronRight />
+                </a>
+              </div>
+              <div className="st-policy">
+                <b>提取规则</b>
+                <p>{agent.prompt}</p>
+              </div>
+            </>
+          ) : (
+            <>
+              {' '}
+              <div className="row spread st-role">
+                {active ? (
+                  <span className="row good">
+                    <Check />
+                    默认处理新便签
+                  </span>
+                ) : (
+                  <button className="good" onClick={activate}>
+                    设为默认 Agent
+                  </button>
+                )}
+                <small>{model}</small>
+              </div>
+              <label>
+                系统指令
+                <textarea
+                  rows={6}
+                  maxLength={6000}
+                  value={agent.prompt}
+                  onChange={(e) => edit({ ...agent, prompt: e.target.value })}
+                />
+              </label>
+              {model === '离线规则' && <small className="st-hint">系统指令仅在真实模型下生效。</small>}
+              <label className="st-rounds">
+                调用上限
+                <select
+                  value={agent.rounds}
+                  onChange={(e) => edit({ ...agent, rounds: Number(e.target.value) })}
+                >
+                  {[1, 2, 3].map((r) => (
+                    <option key={r} value={r}>
+                      {r} 轮
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
           <div className="st-tool-label">
             工具权限{' '}
             <small>
@@ -169,6 +194,9 @@ export default function Inspector({
               )
             })}
           </div>
+          {words && !agent.tools.includes('search_vocabulary') && (
+            <p className="sub">已暂停词库校对和候选提取，仍可手动维护词条。</p>
+          )}
         </div>
       )}
     </aside>

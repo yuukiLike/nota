@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
+  BookMarked,
   Boxes,
   Check,
   ChevronRight,
@@ -16,11 +17,13 @@ import type { Profile, Trace, Workspace } from '../../../packages/agent/catalog.
 import Graph, { Tile } from './Graph.tsx'
 import Inspector from './Inspector.tsx'
 import { account, History, Toolbox, Trial } from './Activity.tsx'
+import Vocabulary from './Vocabulary.tsx'
 import './studio.css'
 
 const views = [
   { id: 'studio', label: '关系画布', icon: Workflow },
   { id: 'tools', label: '工具库', icon: Boxes },
+  { id: 'vocabulary', label: '个人词库', icon: BookMarked },
   { id: 'activity', label: '运行记录', icon: HistoryIcon },
 ]
 export const inStudio = (hash: string) => views.some((v) => hash === '#' + v.id)
@@ -141,7 +144,7 @@ export default function Studio({ state, model, hash }: { state: State; model: st
             title="新建 Agent"
             aria-label="新建 Agent"
             onClick={() => open('add')}
-            disabled={draft.agents.length >= 12}
+            disabled={draft.agents.length >= 13}
           >
             <Plus />
           </button>
@@ -153,14 +156,20 @@ export default function Studio({ state, model, hash }: { state: State; model: st
               aria-pressed={a.id === agent.id && view.id === 'studio'}
               onClick={() => choose(a.id)}
             >
-              <Tile kind="agent" small />
+              <Tile kind={a.id === 'vocabulary' ? 'vocabulary' : 'agent'} small />
               <span>{a.name}</span>
               {a.id === draft.active && <i title="默认 Agent" />}
             </button>
           ))}
         </div>
         <div className="st-user">
-          <a href="/" className="row">
+          <a
+            href="#notes"
+            className="row"
+            onClick={(e) => {
+              if (dirty && !confirm('放弃未保存的 Agent 配置并返回便签？')) e.preventDefault()
+            }}
+          >
             <ArrowLeft />
             返回便签
           </a>
@@ -241,6 +250,7 @@ export default function Studio({ state, model, hash }: { state: State; model: st
             </>
           )}
           {view.id === 'tools' && <Toolbox agents={draft.agents} choose={choose} />}
+          {view.id === 'vocabulary' && <Vocabulary owner={state.owner} dirty={dirty} />}
           {view.id === 'activity' && <History runs={state.runs} trials={trials} />}
         </div>
       </div>

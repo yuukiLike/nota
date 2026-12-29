@@ -1,8 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AudioLines, Bot, Expand, ListPlus, Minus, Plus, Search, Wrench } from 'lucide-react'
+import {
+  AudioLines,
+  BookMarked,
+  BookOpenText,
+  BookPlus,
+  FilePenLine,
+  Bot,
+  Expand,
+  ListPlus,
+  Minus,
+  Plus,
+  Search,
+  Wrench,
+} from 'lucide-react'
 import { catalog, type Profile, type Workspace } from '../../../packages/agent/catalog.ts'
 
-const icons: Record<string, typeof Bot> = { search_notes: Search, create_todo: ListPlus }
+const icons: Record<string, typeof Bot> = {
+  vocabulary: BookMarked,
+  search_vocabulary: BookOpenText,
+  propose_word: BookPlus,
+  search_notes: Search,
+  create_todo: ListPlus,
+}
 export function Tile({ kind, small }: { kind: string; small?: boolean }) {
   const Icon = icons[kind] ?? Bot
   return (
@@ -12,6 +31,8 @@ export function Tile({ kind, small }: { kind: string; small?: boolean }) {
   )
 }
 
+const origin = (id: string, active: boolean) =>
+  id === 'vocabulary' ? '转写纠错' : active ? '语音与文字' : '试运行输入'
 const scene = 758
 const gap = 265
 const center = 145
@@ -149,12 +170,12 @@ export default function Graph({
               onClick={() => select(selected.id)}
             >
               <span className="st-node-info">
-                <Tile kind="agent" />
+                <Tile kind={selected.id === 'vocabulary' ? 'vocabulary' : 'agent'} />
                 <span>
                   <b>{selected.name}</b>
                   <small>
-                    {selected.id === workspace.active ? '语音与文字' : '试运行输入'} ·{' '}
-                    {selected.tools.length} 个工具
+                    {origin(selected.id, selected.id === workspace.active)} · {selected.tools.length}{' '}
+                    个工具
                   </small>
                 </span>
               </span>
@@ -197,7 +218,8 @@ export default function Graph({
             const y = center + i * gap
             const current = agent.id === selected.id
             const active = workspace.active === agent.id
-            const accent = '#258576'
+            const words = agent.id === 'vocabulary'
+            const accent = words ? '#8d78bc' : '#258576'
             const edges = agent.tools.map((id, j) => ({
               item: catalog.find((t) => t.id === id)!,
               y: y + (j - (agent.tools.length - 1) / 2) * 108,
@@ -205,8 +227,8 @@ export default function Graph({
             return (
               <div key={agent.id} className="st-branch">
                 <Node x={22} y={y} w={144} h={60} style="origin" onClick={() => select(agent.id)}>
-                  <AudioLines />
-                  {active ? '语音与文字' : '试运行输入'}
+                  {words ? <FilePenLine /> : <AudioLines />}
+                  {origin(agent.id, active)}
                 </Node>
                 <Node
                   x={247}
@@ -218,14 +240,14 @@ export default function Graph({
                   onClick={() => select(agent.id)}
                 >
                   <span className="st-node-info">
-                    <Tile kind="agent" />
+                    <Tile kind={words ? 'vocabulary' : 'agent'} />
                     <span>
                       <b>{agent.name}</b>
-                      <small>{active ? '默认 Agent' : '自定义 Agent'}</small>
+                      <small>{words ? '个人词库' : active ? '默认 Agent' : '自定义 Agent'}</small>
                     </span>
                   </span>
                   <span className="st-meta">
-                    <span>{model}</span>
+                    <span>{words ? '本机规则' : model}</span>
                     <Wrench />
                     {agent.tools.length} 个工具
                   </span>
@@ -249,13 +271,13 @@ export default function Graph({
                   </Node>
                 ))}
                 <svg className="st-links" width={width} height={height} aria-hidden>
-                  <Link start={[166, y]} end={[247, y]} color={accent} muted={!active} />
+                  <Link start={[166, y]} end={[247, y]} color={accent} muted={!active && !words} />
                   {edges.map(({ item, y: top }) => (
                     <Link
                       key={item.id}
                       start={[457, y]}
                       end={[526, top]}
-                      color={current ? accent : '#8ea5a0'}
+                      color={current || words ? accent : '#8ea5a0'}
                     />
                   ))}
                 </svg>

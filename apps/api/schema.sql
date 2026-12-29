@@ -72,3 +72,17 @@ ALTER TABLE nota_runs ADD COLUMN IF NOT EXISTS processing text NOT NULL DEFAULT 
 -- A queued run keeps the agent and permissions selected at submission.
 ALTER TABLE nota_accounts ADD COLUMN IF NOT EXISTS studio jsonb;
 ALTER TABLE nota_runs ADD COLUMN IF NOT EXISTS agent jsonb;
+
+CREATE TABLE IF NOT EXISTS nota_vocabulary (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner text NOT NULL REFERENCES nota_accounts,
+  term text NOT NULL,
+  aliases text[] NOT NULL DEFAULT '{}',
+  category text NOT NULL,
+  context text NOT NULL DEFAULT '',
+  source text NOT NULL CHECK (source IN ('manual','correction')),
+  confirmed boolean NOT NULL,
+  revision integer NOT NULL DEFAULT 1,
+  updated timestamptz NOT NULL DEFAULT clock_timestamp(),
+  UNIQUE (owner, term)
+);

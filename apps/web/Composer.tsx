@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Headphones, ArrowUp, FileAudio2, Mic, Square, X, LoaderCircle } from 'lucide-react'
 import { message, request, Modal } from '@nota/ui'
+import { Learn, Proofread } from './studio/Vocabulary.tsx'
 import { useRecorder } from './useRecorder.ts'
 import { normalize } from '@nota/ui/audio'
 
@@ -30,6 +31,8 @@ export default function Composer({
   const [examples, setExamples] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [original, setOriginal] = useState('')
+  const [learning, setLearning] = useState(false)
   const [wav, setWav] = useState<string>()
   const cacheKey = 'nota-retry-' + owner
   const previous = useRef<{ body: string; key: string } | null>(
@@ -48,6 +51,7 @@ export default function Composer({
     setError('')
     try {
       setWav(await normalize(blob))
+      setOriginal('')
     } catch (e) {
       setError(e instanceof DOMException ? '无法读取音频，请尝试其他格式' : message(e))
     } finally {
@@ -60,6 +64,7 @@ export default function Composer({
     setError('')
     try {
       const clip = await request<{ text: string; wav: string }>('examples/' + name)
+      setOriginal('')
       setWav(clip.wav)
       setDraft(asr ? '' : clip.text)
       setExamples(false)
@@ -80,6 +85,7 @@ export default function Composer({
         { wav },
         { headers: { 'X-Nota-Account': encodeURIComponent(owner) } },
       )
+      setOriginal(text)
       setDraft(text)
     } catch (e) {
       setError(message(e))
@@ -138,6 +144,17 @@ export default function Composer({
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) submit()
           }}
         />
+        {draft.trim() && !busy && !recording && (
+          <div className="lex-actions row wrap">
+            <Proofread owner={owner} value={draft} apply={setDraft} />
+            {wav && original && draft.trim() !== original && (
+              <button className="soft" onClick={() => setLearning(true)}>
+                从纠错提取
+              </button>
+            )}
+          </div>
+        )}
+        {learning && <Learn owner={owner} from={original} to={draft} close={() => setLearning(false)} />}
         {wav && (
           <div className="attachment">
             <div className="row">

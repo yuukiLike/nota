@@ -302,7 +302,7 @@ function App() {
       </main>
     )
   if (!data || !config) return <p className="loading">{error || '正在打开 Nota…'}</p>
-  if (inStudio(hash)) return <Studio key={data.owner} hash={hash} state={data} model={config.model} />
+  const studio = inStudio(hash)
   const tasks = page === 'todos'
   const openTodos = data.todos.filter((t) => !t.done).length
   const notes = data.runs.filter((r) => {
@@ -322,7 +322,8 @@ function App() {
     })
   return (
     <>
-      <header>
+      {studio && <Studio key={data.owner} hash={hash} state={data} model={config.model} />}
+      <header hidden={studio}>
         <div className="top">
           <Brand />
           <nav>
@@ -346,7 +347,7 @@ function App() {
           </button>
         </div>
       </header>
-      <main className="notebook">
+      <main className="notebook" hidden={studio}>
         <div className="hero">
           <div>
             <div className="date">

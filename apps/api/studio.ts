@@ -5,12 +5,13 @@ import { InvalidOutput, localModel, runAgent } from '@nota/agent'
 import { noteTools, type Workspace } from '../../packages/agent/catalog.ts'
 import { HttpError } from './ledger.ts'
 
-import { profile } from './profile.ts'
+import { runVocabulary } from '../../packages/agent/vocabulary.ts'
+import { profile, withVocabulary } from './profile.ts'
 const workspace = z
   .object({
     revision: z.number().int().nonnegative().max(2147483646),
     active: z.string(),
-    agents: z.array(profile).min(1).max(12),
+    agents: z.array(profile).min(1).max(13),
   })
   .strict()
 
@@ -33,7 +34,8 @@ export function registerStudio(
   app.get('/api/studio', async (req) => {
     const owner = await browser(req)
     const { rows } = await pool.query('SELECT studio FROM nota_accounts WHERE id=$1', [owner])
-    return { workspace: rows[0].studio ?? initial(system), defaults: initial(system).agents }
+    const defaults = withVocabulary(initial(system))
+    return { workspace: withVocabulary(rows[0].studio ?? defaults), defaults: defaults.agents }
   })
   app.put('/api/studio', async (req) => {
     const owner = await browser(req)
@@ -42,6 +44,8 @@ export function registerStudio(
     const ids = new Set(agents.map((a) => a.id))
     if (
       !ids.has('notes') ||
+      !ids.has('vocabulary') ||
+      active === 'vocabulary' ||
       !ids.has(active) ||
       ids.size !== agents.length ||
       new Set(agents.map((a) => a.name.toLowerCase())).size !== agents.length
@@ -67,6 +71,7 @@ export function registerStudio(
       .strict()
       .parse(req.body)
     try {
+      if (agent.id === 'vocabulary') return runVocabulary(agent, history, input, []).trace
       return await runAgent(
         input,
         agent.prompt,

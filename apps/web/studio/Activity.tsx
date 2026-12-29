@@ -95,11 +95,11 @@ function noteTrace(name: string, input: string, result: Result): Trace {
   }
 }
 
-function Steps({ trace }: { trace: Trace }) {
+export function Steps({ trace }: { trace: Trace }) {
   return (
     <div className="st-steps">
       <small>
-        {trace.name} · {trace.calls} 轮调用
+        {trace.name} · {trace.error ? '运行中止' : trace.calls + ' 轮调用'}
       </small>
       {trace.events.map((e, i) => (
         <div key={i} className="st-step">
@@ -163,20 +163,25 @@ export function Trial({
   close: () => void
   record: (trace: Trace) => void
 }) {
-  const [input, setInput] = useState('按北辰试单最后定的数量，帮我建一条联系仓库备货的待办。')
-  const [history, setHistory] = useState('北辰试单先做 30 套，改成 12 套。')
+  const words = agent.id === 'vocabulary'
+  const [input, setInput] = useState(
+    words ? '今天用 Codex 开发 Nota。' : '按北辰试单最后定的数量，帮我建一条联系仓库备货的待办。',
+  )
+  const [history, setHistory] = useState(
+    words ? '今天用扣得克斯开发诺塔。' : '北辰试单先做 30 套，改成 12 套。',
+  )
   const [trace, show] = useState<Trace>()
   const [busy, setBusy] = useState(false)
   async function trial() {
     setBusy(true)
     let next: Trace
     try {
-      const result = await request<Result>(
+      const result = await request<Result | Trace>(
         'studio/test',
         { agent, input, history },
         { headers: account(owner) },
       )
-      next = noteTrace(agent.name, input, result)
+      next = 'name' in result ? result : noteTrace(agent.name, input, result)
     } catch (e) {
       next = { name: agent.name, input, summary: message(e), error: true, events: [], calls: 0 }
     } finally {
@@ -192,7 +197,7 @@ export function Trial({
           本机规则只验证工具权限和调用路径。不使用模型指令，不读写个人记录，不计额度。
         </p>
         <label>
-          测试输入
+          {words ? '修正后' : '测试输入'}
           <textarea
             rows={2}
             maxLength={2000}
@@ -204,7 +209,7 @@ export function Trial({
           />
         </label>
         <label>
-          模拟历史
+          {words ? '原始转写' : '模拟历史'}
           <textarea
             rows={2}
             maxLength={2000}
@@ -215,7 +220,11 @@ export function Trial({
             }}
           />
         </label>
-        <button className="primary" onClick={trial} disabled={busy || !input.trim()}>
+        <button
+          className="primary"
+          onClick={trial}
+          disabled={busy || !input.trim() || (words && !history.trim())}
+        >
           <Play />
           运行测试
         </button>

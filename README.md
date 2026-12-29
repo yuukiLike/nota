@@ -37,6 +37,7 @@ pnpm smoke
 
 - [Nota 网页版](http://127.0.0.1:3000) 同时提供 Node.js API。未配置账号时自动进入演示账号，点头像可切换另一账号。
 - [Nota Studio](http://127.0.0.1:3000/#studio) 可在画布上维护 Agent、分配工具、离线试运行并查看调用记录。详见[工作台说明](docs/studio.md)。
+- [个人词库](http://127.0.0.1:3000/#vocabulary) 支持从转写纠错提取候选，确认别名后可在网页草稿中点选校对。详见[词库说明](docs/vocabulary.md)。
 - [Nota Lab](http://127.0.0.1:3002) 用来对比测试。单独运行用 `pnpm dev:lab`，不需要启动数据库。
 - `pnpm dev` 构建两个前端后启动服务。修改前端后重启，已有构建可用 `pnpm start`。按 Ctrl+C 停止。数据保留在 `.nota/`。
 - 默认仅监听本机。端口冲突、独立 PostgreSQL 和模型配置见 [.env.example](.env.example)。使用独立数据库时设置 `NOTA_DATABASE_URL`，启动时自动建表，多个实例必须连接同一个库。

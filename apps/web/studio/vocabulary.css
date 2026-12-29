@@ -1,0 +1,207 @@
+.st-tile.vocabulary {
+  background: #7861ae;
+  color: white;
+}
+.studio .st-tile.vocabulary.mini,
+.st-tile.search_vocabulary {
+  background: #f0eafb;
+  color: #7d5baa;
+}
+.st-tile.propose_word {
+  background: #e3f3ee;
+  color: #1b7c65;
+}
+.st-node:has(.vocabulary).chosen {
+  border-color: #8770b7;
+  box-shadow:
+    0 0 0 1px #8770b7,
+    0 0 0 5px #8872bd18;
+}
+.st-policy {
+  padding: 15px 17px;
+  border-radius: 12px;
+  background: #f6f5fa;
+}
+.st-policy p {
+  font-weight: 400;
+  line-height: 1.8;
+  margin-top: 6px;
+  color: var(--secondary);
+}
+.lex-page {
+  padding-top: 32px;
+}
+.lex-page > div,
+.lex-page > p {
+  max-width: 1040px;
+  margin: 0 auto 20px;
+}
+.lex-heading {
+  gap: 14px;
+}
+.lex-paper {
+  overflow: hidden;
+}
+.lex-toolbar {
+  padding: 17px 23px;
+  border-bottom: 1px solid var(--line);
+}
+.lex-toolbar button {
+  padding: 7px 10px;
+  color: var(--secondary);
+  border-radius: 8px;
+}
+.lex-toolbar button[aria-pressed='true'] {
+  background: var(--light);
+  color: var(--green);
+  font-weight: 600;
+}
+.lex-empty {
+  padding: 60px 18px 65px;
+  display: grid;
+  justify-items: center;
+  gap: 13px;
+  text-align: center;
+}
+.lex-empty h3 {
+  font-size: 18px;
+}
+.lex-empty .good {
+  margin-top: 8px;
+}
+.lex-art {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: #82948c;
+  padding: 10px 0 24px;
+}
+.lex-art span {
+  border: 1px solid #dce4de;
+  border-radius: 12px;
+  padding: 10px 20px;
+  background: #fbfcfb;
+  box-shadow: 0 5px 10px #1c372c08;
+  font-size: 17px;
+  letter-spacing: 0.05em;
+}
+.lex-art span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: rotate(-4deg);
+  color: var(--green);
+  background: var(--light);
+  font-weight: 630;
+  letter-spacing: 0;
+}
+.lex-art svg {
+  width: 19px;
+}
+.lex-entries article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px 115px;
+  gap: 14px;
+  align-items: center;
+  padding: 18px 26px;
+  overflow-wrap: anywhere;
+}
+.lex-entries article + article {
+  border-top: 1px solid var(--line);
+}
+.lex-entries article strong {
+  font-size: 16px;
+}
+.lex-entries article p {
+  margin-top: 5px;
+}
+.lex-entries article p + p {
+  color: var(--muted);
+}
+.lex-proof {
+  padding: 20px 24px;
+}
+.lex-proof h3 {
+  margin-bottom: 14px;
+}
+.lex-proof input {
+  flex: 1;
+  min-width: min(200px, 100%);
+}
+.lex-form label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.lex-form label input,
+.lex-form label select {
+  width: 100%;
+}
+.lex-cols {
+  display: grid;
+  grid-template-columns: 1fr 100px;
+  gap: 14px;
+}
+.lex-form small {
+  margin-top: -9px;
+}
+.lex-suggestions {
+  font-size: 13px;
+}
+.lex-apply {
+  background: var(--light);
+  color: var(--green);
+  padding: 6px 12px;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+.composer .lex-actions {
+  border-top: 0;
+  padding: 0 0 9px 0;
+  gap: 4px;
+}
+.composer .lex-actions button {
+  font-size: 13px;
+}
+@media (max-width: 750px) {
+  .lex-toolbar {
+    padding: 13px;
+  }
+  .lex-toolbar > .row {
+    justify-content: space-between;
+    gap: 1px;
+    width: 100%;
+  }
+  .lex-toolbar button {
+    padding: 6px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .lex-toolbar .st-query input {
+    width: 100%;
+  }
+  .lex-heading h2 {
+    display: none;
+  }
+  .lex-empty {
+    padding: 45px 18px;
+  }
+  .lex-proof {
+    padding: 16px;
+  }
+  .lex-entries article {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px;
+    padding: 15px;
+  }
+  .lex-entries article > div:first-child {
+    grid-column: span 2;
+  }
+  .lex-entries article .row {
+    gap: 6px;
+  }
+  .lex-entries .tag {
+    font-size: 11px;
+  }
+}
