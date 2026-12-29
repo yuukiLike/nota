@@ -14,6 +14,21 @@ export class HttpError extends Error {
 }
 export const digest = (s: string | Buffer) => createHash('sha256').update(s).digest('hex')
 const today = "(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date"
+const charged = "state <> 'failed' AND quota_reset_at IS NULL"
+
+export async function resetDevQuota(pool: Pool, owner: string) {
+  return transaction(pool, async (c) => {
+    // Serialize with admission. A submission after this reset always counts.
+    await c.query('SELECT id FROM nota_accounts WHERE id=$1 FOR UPDATE', [owner])
+    await c.query(
+      `UPDATE nota_runs SET quota_reset_at=statement_timestamp()
+       WHERE owner=$1 AND ${charged}
+         AND bill_day=(statement_timestamp() AT TIME ZONE 'Asia/Shanghai')::date`,
+      [owner],
+    )
+    return { ok: true }
+  })
+}
 
 // Called with the account row locked. A replay must work even at 10/10,
 // after midnight, and after a worker has replaced the empty input with ASR text.
@@ -79,7 +94,7 @@ export async function admit(
         ' AS day) ' +
         'INSERT INTO nota_runs(owner,request_key,fingerprint,bill_day,slot,input,audio,verified,processing,agent,device_id,source_kind,recording_id) ' +
         'SELECT $1,$2,$3,day,n,$4,$5,$6,$7,$8,$9,$10,$11 FROM billing,generate_series(1,10) AS s(n) ' +
-        "WHERE NOT EXISTS (SELECT FROM nota_runs WHERE owner=$1 AND bill_day=day AND slot=n AND state<>'failed') " +
+        `WHERE NOT EXISTS (SELECT FROM nota_runs WHERE owner=$1 AND bill_day=day AND slot=n AND ${charged}) ` +
         'ORDER BY n LIMIT 1 RETURNING id,state',
       [
         owner,
@@ -178,8 +193,7 @@ export async function confirmedTodo(pool: Pool, owner: string, mac: string, id: 
 export async function state(pool: Pool, owner: string, viewer: string | null, mac?: string) {
   const [count, runs, todos, sources] = await Promise.all([
     pool.query(
-      "SELECT count(*)::int AS used FROM nota_runs WHERE owner=$1 AND state<>'failed' AND bill_day=" +
-        today,
+      `SELECT count(*)::int AS used FROM nota_runs WHERE owner=$1 AND ${charged} AND bill_day=${today}`,
       [owner],
     ),
     pool.query(

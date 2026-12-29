@@ -47,7 +47,7 @@ export async function openDatabase() {
   const connectionString = process.env.NOTA_DATABASE_URL
   if (connectionString) return { connectionString, stop: async () => {} }
   return embedded(
-    fileURLToPath(new URL('../../.nota/', import.meta.url)),
+    process.env.NOTA_PG_DIR?.trim() || fileURLToPath(new URL('../../.nota/', import.meta.url)),
     Number(process.env.NOTA_PG_PORT || 55437),
   )
 }

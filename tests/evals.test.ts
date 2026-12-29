@@ -25,6 +25,20 @@ import { createLab } from '../apps/lab/server.ts'
 
 const suite = loadSuite()
 const options = defaults(suite)
+test('普通问答评测 · 复述原话、查历史或拟建待办都不能通过', () => {
+  const questions = loadSuite('fixtures/questions.json')
+  for (const { input, expect } of questions.cases) {
+    const summary = expect.quantity ?? expect.contains.join('')
+    const answer: Result = { summary, calls: 1, tokens: null, events: [], sources: [] }
+    assert.deepEqual(grade(expect, answer).issues, [])
+    assert.ok(grade(expect, { ...answer, summary: questions.inputs[input] }).issues.length)
+    const events = [{ tool: 'search_notes' as const, query: '西红柿', ids: [] }]
+    assert.ok(grade(expect, { ...answer, events }).issues.includes('多余的检索'))
+    const proposal = { title: summary, sourceIds: [] }
+    assert.ok(grade(expect, { ...answer, proposal }).critical)
+  }
+})
+
 test('离线自检覆盖全部内置样本，能定位故意保留的旧数量', async () => {
   const report = await evaluate(suite, { ...options, rounds: 3 })
   assert.equal(report.summary.paired, suite.cases.length * 3)

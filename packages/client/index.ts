@@ -63,6 +63,7 @@ export type State = {
   todos: Todo[]
   sources: DeviceSource[]
   mac?: boolean
+  devQuota?: boolean
 }
 export type Submission = { text?: string; wav?: string; recordingId?: string }
 // Protect relative dates in a pending recording. The server's own clock

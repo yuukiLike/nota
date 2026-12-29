@@ -8,7 +8,7 @@
   },
   "scripts": {
     "agent": "node --import tsx examples/agent-loop/start.ts",
-    "dev": "pnpm build && pnpm start",
+    "dev": "pnpm build && pnpm run start --local-dev",
     "dev:lab": "pnpm --filter @nota/lab build && node --import tsx --import ./scripts/env.mjs apps/lab/server.ts",
     "start": "node --import tsx --import ./scripts/env.mjs apps/api/start.ts",
     "build": "pnpm --parallel --filter @nota/web --filter @nota/lab run build",
@@ -36,7 +36,7 @@
     "preflight": "node --import tsx --import ./scripts/env.mjs scripts/doctor.ts",
     "asr:setup": "tsx scripts/asr.ts --setup",
     "asr:check": "tsx scripts/asr.ts",
-    "dev:voice": "pnpm setup:local && pnpm asr:setup && pnpm voice:setup && NOTA_LOCAL_ASR=1 NOTA_VOICE=1 NOTA_LIVE=0 NOTA_LAB_LIVE=0 pnpm dev",
+    "dev:voice": "pnpm setup:local && pnpm asr:setup && pnpm voice:setup && NOTA_LOCAL_ASR=1 NOTA_VOICE=1 NOTA_LAB_LIVE=0 pnpm dev",
     "test:voice": "pnpm --filter @nota/web build && NOTA_TEST_VOICE=1 ONLY_WEB=1 tsx tests/browser.ts"
   },
   "devDependencies": {

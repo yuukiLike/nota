@@ -1,0 +1,21 @@
+{
+  "notes": {},
+  "inputs": {
+    "tomatoTotal": "一箱西红柿 12 斤，15 箱一共多少斤？只说总重量和单位。",
+    "capital": "吉林省的省会是哪个城市？"
+  },
+  "cases": [
+    {
+      "id": "qa-weight",
+      "name": "根据当次问题计算总重量",
+      "input": "tomatoTotal",
+      "expect": { "action": "note", "quantity": "180斤" }
+    },
+    {
+      "id": "qa-capital",
+      "name": "直接回答常识问题",
+      "input": "capital",
+      "expect": { "action": "note", "contains": ["长春"] }
+    }
+  ]
+}

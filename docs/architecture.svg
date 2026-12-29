@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="454" viewBox="0 0 960 454" role="img" aria-labelledby="title description">
   <title id="title">Nota 三端协作与任务处理</title>
-  <desc id="description">网页生成配对码。手机可提交、核对和接收提醒。运行 Nota 固件的 ATOM 用 USB 按键控制 Mac 收音，桥接程序提交录音。Fastify 验证账号，PostgreSQL 在同一事务内登记任务和额度，后台 Agent 调用工具。网页用 SSE、手机用前台长轮询取回结果，由用户确认写入。</desc>
+  <desc id="description">网页生成配对码。手机可提交、核对和接收提醒。运行 Nota 固件的 ESP32 设备通过 USB 按键控制 Mac 收音，桥接程序提交录音。Fastify 验证账号，PostgreSQL 在同一事务内登记任务和额度，后台 Agent 调用工具。网页用 SSE、手机用前台长轮询取回结果，由用户确认写入。</desc>
   <defs>
     <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse">
       <path d="M0 .5 6 3.5 0 6.5Z" fill="#52617a"/>
@@ -37,7 +37,7 @@
   <g transform="translate(664 38)">
     <rect width="36" height="36" rx="10" fill="#ccdefe"/>
     <g class="icon"><rect x="9" y="9" width="18" height="18" rx="4"/><path d="M14 6v3m8-3v3m-8 18v3m8-3v3M6 14h3m-3 8h3m18-8h3m-3 8h3"/><circle cx="18" cy="18" r="4"/></g>
-    <text x="46" y="26" class="name">ATOM + Mac</text>
+    <text x="46" y="26" class="name">ESP32 + Mac</text>
     <text y="62" class="body">Nota 固件经 USB 传递按键</text>
     <text y="85" class="body">Mac 桥接程序收音并配对</text>
   </g>

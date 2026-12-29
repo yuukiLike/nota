@@ -13,9 +13,14 @@ export const noteTools: Capability[] = [
   {
     id: 'search_notes',
     label: '检索原话',
-    description: '检索本人已核对的历史原话。按简短项目名查询。',
+    description: '仅当需要用户的历史记录时，按简短项目名检索本人已核对的原话。普通问答不使用。',
     access: 'read',
-    properties: { query: { type: 'string', description: '项目关键词，最多 80 字' } },
+    properties: {
+      query: {
+        type: 'string',
+        description: '品名、客户或项目等短关键词。仅在明确回顾最近记录且未指定主题时填空字符串。',
+      },
+    },
   },
   {
     id: 'create_todo',

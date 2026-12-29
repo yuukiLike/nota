@@ -21,7 +21,10 @@ let stop = worker(pools[0], engine)
 const browser = await chromium.launch({ headless: true })
 const lab = createLab(false)
 const personalEngine = { ...engine, localAsr: true, asr }
-const personal = createAPI(pools[0], personalEngine, { alice: 'test-only-alice' }, true, { voice })
+const personal = createAPI(pools[0], personalEngine, { alice: 'test-only-alice' }, true, {
+  voice,
+  devQuota: true,
+})
 const dir = '.nota/screens'
 mkdirSync(dir, { recursive: true })
 try {
@@ -51,6 +54,7 @@ try {
   }
   await page.goto(urls[0])
   await button(/记个想法/).waitFor()
+  assert.equal(await button('重置今日额度').count(), 0)
   await page.locator('.illustration canvas').waitFor()
   assert.equal(
     await page
@@ -296,6 +300,18 @@ try {
   await button('删除这段录音').click()
   await button('删除这段录音').waitFor({ state: 'hidden' })
   assert.equal(await page.locator('.note audio').count(), 0)
+  await page.getByText(/今日剩余 9 /).waitFor()
+  await page.locator('#draft').fill('重置后要继续写的草稿')
+  await page.setViewportSize({ width: 320, height: 844 })
+  await button('重置今日额度').click()
+  await page.getByText(/今日剩余 10 /).waitFor()
+  assert.equal(await page.locator('#draft').inputValue(), '重置后要继续写的草稿')
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.reload()
+  await page.getByText(/今日剩余 10 /).waitFor()
+  await page.locator('.note-main').waitFor()
+  console.log('✓ 本机开发 · 重置额度保留草稿与历史，刷新后仍有 10 次')
   console.log(
     '✓ ' +
       (realSpeech ? '本地模型' : '模拟模型') +

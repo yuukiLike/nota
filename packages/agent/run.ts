@@ -59,7 +59,9 @@ export async function runAgent(
     }
     return { ...base, summary: '待确认 · ' + draft.title, proposal: draft }
   }
-  const summary = finalStep.text.trim()
-  if (!summary) throw new InvalidOutput('模型没有返回摘要')
+  const text = finalStep.text.trim()
+  const summary = text.replace(/^答[：:]\s*/, '')
+  if (!summary) throw new InvalidOutput('模型没有返回有效内容')
+  if (text !== summary && !events.length) return { ...base, kind: 'answer', summary }
   return { ...base, summary }
 }

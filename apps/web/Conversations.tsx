@@ -28,6 +28,7 @@ function status(r: Run) {
     return ({ confirmed: '已创建', cancelled: '已放弃', expired: '已过期' } as Record<string, string>)[
       r.proposal
     ]
+  if (r.result?.kind === 'answer') return '回答'
   return r.result?.events.length ? '查询' : '便签'
 }
 export function RunItem({
@@ -58,6 +59,7 @@ export function RunItem({
           ? Search
           : FileText
   const summary = r.result?.proposal?.title || r.result?.summary || r.input || '正在转写录音…'
+  const inlineReply = !star && !!r.result && !r.result.proposal && summary !== r.input
   return (
     <article className="paper note">
       {star && (
@@ -79,7 +81,7 @@ export function RunItem({
             {time(r.created)}
             {r.source && <> · 来自 {r.source.label}</>}
           </small>
-          <strong>{star && r.input ? r.input : summary}</strong>
+          <strong>{(star || inlineReply) && r.input ? r.input : summary}</strong>
           {star && r.result && !open && summary !== r.input && (
             <span className="answer-preview">{summary}</span>
           )}
@@ -117,13 +119,13 @@ export function RunItem({
           )}
         </div>
       )}
-      {!star && (open || (r.audio && !r.verified) || r.failure) && (
+      {!star && !inlineReply && (open || (r.audio && !r.verified) || r.failure) && (
         <div className="inset">
           <small>原话</small>
           <p>{r.input || '等待转写'}</p>
         </div>
       )}
-      {open && r.result && (
+      {(inlineReply || open) && r.result && (
         <div className="inset reply">
           <small>{r.agent_name || 'Nota'}</small>
           <p>{r.result.proposal && !pending ? r.result.proposal.title : r.result.summary}</p>

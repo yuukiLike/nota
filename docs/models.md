@@ -4,10 +4,11 @@
 
 ## 文本模型
 
-**DeepSeek**　用下面的值替换 `.env.local` 中的同名设置，在本机填入 `NOTA_A_KEY`。只接一个模型时 B 组留空。运行 `pnpm preflight` 可检查配置，不会调用付费模型。
+**DeepSeek**　用下面的值替换 `.env.local` 中的同名设置，先运行 `pnpm asr:setup` 安装中文转写模型。网页录音结束后自动转写，核对并提交才会调用 DeepSeek。使用下方官方地址时可沿用服务端环境变量 `DEEPSEEK_API_KEY`，也可以单独填写 `NOTA_A_KEY`。只接一个模型时 B 组留空。运行 `pnpm preflight` 可检查配置，不会调用付费模型。
 
 ```dotenv
 NOTA_LIVE=1
+NOTA_LOCAL_ASR=1
 NOTA_A_URL=https://api.deepseek.com
 NOTA_A_MODEL=deepseek-flash
 NOTA_A_KEY=
@@ -33,6 +34,12 @@ NOTA_MINIMAX_MODEL=MiniMax-M4
 
 - **本地**　运行 `pnpm asr:setup` 下载并校验中文模型，设置 `NOTA_LOCAL_ASR=1`。用 `pnpm asr:check` 检查样本。网页与手机可在提交前试转写、修正专名和数量。模型存放在 `.nota/asr/`。
 - **远端**　在真实模式下配置 `NOTA_ASR_URL`、`NOTA_ASR_MODEL` 和 `NOTA_ASR_KEY`。仅在提交录音且原话留空时发送音频。本机转写优先，失败时不会自动切换到远端。
-- **全本地体验**　运行 `pnpm dev:voice` 会安装转写和[声纹模型](security.md#声纹)，本次运行关闭网页和 Lab 的云端模型。
+- **转写和声纹**　运行 `pnpm dev:voice` 会安装转写和[声纹模型](security.md#声纹)。网页沿用 `NOTA_LIVE` 设置，Lab 关闭云端模型。
 
 普通录音最长 10 秒。核对原话后才能在后续查询中引用。[本地转写](../packages/speech/asr.ts)在运行 Nota 的电脑上完成，启用远端文本模型时，转写后的文字仍会发送给它。
+
+## 问答与记录
+
+直接问“一箱西红柿 12 斤，15 箱共几斤？”即可看到回答。要试历史查询，可以先提交“刚收了 63 斤西红柿，每斤 2 元，只记一下”。如果是录音，再点「原话无误」。接着问“上次我收了多少斤西红柿？”，可在回答下核对引用原话。
+
+检索只看同一账号在本次提交前已经核对的原始记录。按关键词从新到旧取最多 5 条，问“我之前存过什么记录？”可回顾最近 5 条。标为普通问答的对话仍可在「对话记录」中找到。重置开发额度会保留记录。

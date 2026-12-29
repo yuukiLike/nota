@@ -130,6 +130,12 @@ try {
   await page.keyboard.press('AltRight', { delay: 300 })
   await page.getByRole('button', { name: /停止 [1-9]s/ }).click()
   await remove.waitFor()
+  await page.getByText(/语音转写未开启/).waitFor()
+  const beforeFill = requests.length
+  await button('填写原话').click()
+  assert.ok(await draft.evaluate((el) => el === document.activeElement))
+  await draft.press('Control+Enter')
+  assert.equal(requests.length, beforeFill)
   await draft.fill('浏览器模拟录制')
   assert.ok((await send()).recordingId)
   await draft.fill('只发文字')

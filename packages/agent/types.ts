@@ -10,6 +10,7 @@ export type Event =
   | { tool: 'set_reminder'; title: string; sourceIds: string[]; remindAt: string }
   | { tool: 'create_calendar_event'; title: string; sourceIds: string[]; calendar: CalendarEvent }
 export type Result = {
+  kind?: 'answer'
   summary: string
   events: Event[]
   sources: Note[]

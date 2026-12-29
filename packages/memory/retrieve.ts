@@ -10,7 +10,7 @@ export function searchBefore(pool: Pool, owner: string, serial: string): Search 
     const { rows } = await pool.query<Note>(
       `SELECT id, input AS text FROM nota_runs
        WHERE owner=$1 AND serial<$2 AND verified AND state='ready'
-         AND result->'events'='[]'::jsonb
+         AND result->'events'='[]'::jsonb AND result->>'kind' IS DISTINCT FROM 'answer'
          AND strpos(lower(input), lower($3))>0
          AND ($5::timestamptz IS NULL OR (created AT TIME ZONE 'Asia/Shanghai')::date
               = ($5::timestamptz AT TIME ZONE 'Asia/Shanghai')::date)

@@ -1,36 +1,34 @@
 # Nota · 语音便签
 
+Nota 转写录音，Agent 按需查找历史记录。待办、提醒和日程经你确认后保存。
+
 ## 本地运行
 
-[Node.js 24](.node-version) · [pnpm 11](package.json)
+Node.js 24 · pnpm 11
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-[网页](http://127.0.0.1:3000)默认离线。运行 `pnpm setup:local` 后按 [.env.example](.env.example) 在 `.env.local` [配置模型](docs/models.md)，设 `NOTA_LIVE=1` 后重启。**勿提交密钥。**
+打开终端显示的地址，默认离线。
+
+接入模型可运行 `pnpm setup:local`，在 `.env.local` 填入模型配置，设 `NOTA_LIVE=1` 后重启。勿提交密钥。
 
 ## 架构与取舍
 
-在网页配对 [App](docs/mobile.md) 和 [ATOM](docs/atoms.md)。硬件按键触发 Mac 录音，简化固件但依赖电脑。
+用网页配对设备，用 App 录音、确认事项。ESP32 按键触发 Mac 录音，固件简单但依赖电脑。
 
-![三端提交、Agent 处理和结果同步](docs/architecture.svg)
+Free 账号每天 10 次，三端共享。运行 `pnpm proof` 验证。
 
-[Agent](packages/agent/run.ts) 自选工具查原话，待办、提醒和日程经确认才保存。Free 账号三端共享每日 10 次，事务防止超扣。用 [`pnpm proof`](docs/quota.md) 验证。
+![网页、App 和硬件的交互流程](docs/architecture.svg)
 
 ## 网页截图
 
-**转写后校对**
+![回听录音并校对转写](docs/screenshots/voice.png)
 
-![回听录音并校正试单名称与数量](docs/screenshots/voice.png)
-
-**[工作台](docs/studio.md)试运行**
-
-![检索原话及拟建待办的调用顺序](docs/screenshots/tools.png)
+![工作台试运行，先检索原话再拟建待办](docs/screenshots/tools.png)
 
 | 设备配对 | 历史检索 | 引用与确认 |
 | --- | --- | --- |
-| ![网页连接手机与 ATOM](docs/screenshots/devices.png) | ![按关键词筛选星标对话](docs/screenshots/history.png) | ![核对引用后确认待办](docs/screenshots/confirm.png) |
-
-[Apple 接入](docs/apple.md) · [评测](docs/evaluation.md) · [项目指南](docs/project.md)
+| ![连接设备](docs/screenshots/devices.png) | ![检索历史](docs/screenshots/history.png) | ![确认待办](docs/screenshots/confirm.png) |

@@ -92,6 +92,21 @@ nav button span {
   justify-content: flex-end;
   font-variant-numeric: tabular-nums;
 }
+.quota-reset {
+  color: var(--accent);
+  font-weight: 550;
+  gap: 4px;
+  min-height: 28px;
+}
+.quota-reset svg {
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 420px) {
+  .quota:has(.quota-reset) .meter {
+    display: none;
+  }
+}
 .meter {
   display: inline-flex;
   gap: 3px;

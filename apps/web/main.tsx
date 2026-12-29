@@ -51,6 +51,11 @@ const examples = [
   { icon: Bell, label: '设置提醒', text: '提醒我明天晚上10点和合伙人开会。' },
   { icon: CalendarDays, label: '创建日程', text: '下周三下午三点约张总吃饭，提前一天提醒我。' },
 ]
+const question = {
+  icon: MessageCircleQuestion,
+  label: '直接提问',
+  text: '一箱西红柿 12 斤，15 箱一共多少斤？',
+}
 function App() {
   const [hash, setHash] = useState(location.hash)
   useEffect(() => {
@@ -322,6 +327,7 @@ function App() {
             processing={config.processing}
             owner={data.owner}
             used={data.used}
+            devQuota={data.devQuota}
             draft={draft}
             setDraft={(value) => {
               if (currentOwner.current === data.owner) setDraft(value)
@@ -332,18 +338,20 @@ function App() {
             <section className="examples">
               <h2>试试这样说</h2>
               <div className="paper">
-                {examples.map(({ label, text, icon: Icon }) => (
-                  <button key={label} className="example" onClick={() => fill(text)}>
-                    <span className="tile">
-                      <Icon />
-                    </span>
-                    <span className="copy">
-                      <strong>{label}</strong>
-                      <span>{text}</span>
-                    </span>
-                    <CornerDownLeft className="enter" />
-                  </button>
-                ))}
+                {(config.processing.startsWith('live/') ? [question, ...examples] : examples).map(
+                  ({ label, text, icon: Icon }) => (
+                    <button key={label} className="example" onClick={() => fill(text)}>
+                      <span className="tile">
+                        <Icon />
+                      </span>
+                      <span className="copy">
+                        <strong>{label}</strong>
+                        <span>{text}</span>
+                      </span>
+                      <CornerDownLeft className="enter" />
+                    </button>
+                  ),
+                )}
               </div>
             </section>
           ) : (

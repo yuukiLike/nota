@@ -27,8 +27,12 @@ CREATE TABLE IF NOT EXISTS nota_runs (
   expires timestamptz,
   UNIQUE(owner,request_key)
 );
--- A slot remains occupied across worker crashes, cancellation and confirmation.
-CREATE UNIQUE INDEX IF NOT EXISTS nota_free_slots ON nota_runs(owner,bill_day,slot) WHERE state <> 'failed';
+-- A development reset releases slots without changing the original billing day
+-- or the recording identity. Build the replacement before retiring the old index.
+ALTER TABLE nota_runs ADD COLUMN IF NOT EXISTS quota_reset_at timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS nota_active_free_slots ON nota_runs(owner,bill_day,slot)
+  WHERE state <> 'failed' AND quota_reset_at IS NULL;
+DROP INDEX IF EXISTS nota_free_slots;
 -- A capture can outlive an HTTP request, a device session and a billing day.
 -- Keep this identity even after the user removes the audio bytes.
 ALTER TABLE nota_runs ADD COLUMN IF NOT EXISTS recording_id uuid;

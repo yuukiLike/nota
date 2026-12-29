@@ -14,14 +14,14 @@ const macOwner =
 if (process.env.NOTA_MAC === '1' && !Object.hasOwn(users, macOwner))
   throw Error('请用 NOTA_MAC_OWNER 指定本机 Apple 写入所用的 Nota 账号')
 const config = process.env.NOTA_LIVE === '1' ? provider('B') : null
-const offlineSpeech = process.env.NOTA_LOCAL_ASR === '1'
+const useLocalAsr = process.env.NOTA_LOCAL_ASR === '1'
 const engine: Engine = {
   name: config?.model ?? '离线规则',
   model: config ? chatModel(config) : localModel(),
   system: prompt('candidate'),
   live: !!config,
-  localAsr: offlineSpeech,
-  asr: offlineSpeech
+  localAsr: useLocalAsr,
+  asr: useLocalAsr
     ? localAsr()
     : config && process.env.NOTA_ASR_URL && provider('ASR')
       ? transcribe
@@ -34,7 +34,12 @@ const voice = process.env.NOTA_VOICE === '1' ? localVoice() : undefined
 const db = await openDatabase()
 const pool = poolFor(db.connectionString)
 const mac = process.env.NOTA_MAC === '1' ? macExport(pool, macOwner) : undefined
-const api = createAPI(pool, engine, users, true, { voice, publicUrl, mac })
+const api = createAPI(pool, engine, users, true, {
+  voice,
+  publicUrl,
+  mac,
+  devQuota: process.argv.includes('--local-dev'),
+})
 let mobile: ReturnType<typeof createAPI> | undefined
 let bridge: ReturnType<typeof createAPI> | undefined
 let stopWorker: ReturnType<typeof worker> | undefined

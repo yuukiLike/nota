@@ -58,7 +58,8 @@ function status(r: Run) {
       if (r.result?.proposal?.calendar) return '日程已存入 Nota'
       return r.result?.proposal?.remindAt ? '提醒已保存' : '已创建待办'
     default:
-      return '已记录'
+      if (r.result?.kind === 'answer') return '已回答'
+      return r.result?.events.length ? '已查询' : '已记录'
   }
 }
 

@@ -19,6 +19,7 @@ import {
   getRun,
   historyPage,
   HttpError,
+  resetDevQuota,
   state,
   writeApple,
 } from './ledger.ts'
@@ -110,6 +111,7 @@ export function createAPI(
     mobileOrigin?: string
     bridgeOrigin?: string
     voice?: VoiceEngine
+    devQuota?: boolean
     publicUrl?: string
     mac?: { owner: string; id: string; save: (todo: Todo) => Promise<void> }
   } = {},
@@ -123,19 +125,16 @@ export function createAPI(
   if (proxyOrigin && (usesDemoNames(users) || web)) throw Error('远程入口需使用独立账号，不能开放网页')
   const app = fastify({ bodyLimit: 450000 })
   const loginLimit = throttle(20)
-  const localMac = (req: FastifyRequest, owner: string) => {
-    if (
-      proxyOrigin ||
-      options.mac?.owner !== owner ||
-      req.headers.authorization !== undefined ||
-      !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip) ||
-      req.headers.forwarded !== undefined ||
-      req.headers['x-forwarded-for'] !== undefined ||
-      (req.headers['sec-fetch-site'] !== undefined && req.headers['sec-fetch-site'] !== 'same-origin')
-    )
-      return
-    return options.mac
-  }
+  const devQuota = web && !proxyOrigin && options.devQuota && process.env.NODE_ENV !== 'production'
+  const localBrowser = (req: FastifyRequest) =>
+    !proxyOrigin &&
+    req.headers.authorization === undefined &&
+    ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip) &&
+    req.headers.forwarded === undefined &&
+    req.headers['x-forwarded-for'] === undefined &&
+    (req.headers['sec-fetch-site'] === undefined || req.headers['sec-fetch-site'] === 'same-origin')
+  const localMac = (req: FastifyRequest, owner: string) =>
+    options.mac?.owner === owner && localBrowser(req) ? options.mac : undefined
   const keys = credentials(users)
   const previewReceipt = (owner: string, audio: Buffer, original: string) =>
     keys.hash('preview', JSON.stringify([owner, digest(audio), original]))
@@ -228,6 +227,19 @@ export function createAPI(
   }
   app.post('/api/nota/history/search', async (req) => searchHistory(req, await auth(req)))
   if (!proxyOrigin) {
+    if (devQuota) {
+      app.post('/api/dev/quota/reset', async (req) => {
+        const owner = await browser(req)
+        if (
+          !localBrowser(req) ||
+          req.headers.origin !== 'http://' + req.headers.host ||
+          !req.headers['x-nota-account']
+        )
+          throw new HttpError(403, '请从本机开发页面重置额度')
+        empty.parse(req.body)
+        return resetDevQuota(pool, owner)
+      })
+    }
     const macLimit = throttle(10)
     app.post('/api/mac/todos/:id', async (req) => {
       const owner = await browser(req)
@@ -314,7 +326,8 @@ export function createAPI(
   })
   app.get('/api/state', async (req) => {
     const { owner, id } = await identify(req)
-    return state(pool, owner, id, localMac(req, owner)?.id)
+    const snapshot = await state(pool, owner, id, localMac(req, owner)?.id)
+    return devQuota && localBrowser(req) ? { ...snapshot, devQuota: true } : snapshot
   })
   const previewLimit = throttle(15)
   let previewing = false

@@ -1,5 +1,15 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { Headphones, Send, FileAudio2, Mic, Square, X, LoaderCircle, Smartphone } from 'lucide-react'
+import {
+  Headphones,
+  Send,
+  FileAudio2,
+  Mic,
+  Square,
+  X,
+  LoaderCircle,
+  Smartphone,
+  RotateCcw,
+} from 'lucide-react'
 import { Failure, message, request, Modal } from '@nota/ui'
 import { Proofread } from '@nota/ui/proofread'
 import { useRecorder } from './useRecorder.ts'
@@ -17,6 +27,7 @@ type Props = {
   localAsr: boolean
   processing: string
   used: number
+  devQuota?: boolean
   onSent: () => void
   draft: string
   setDraft: (v: string) => void
@@ -29,16 +40,24 @@ export default function Composer({
   localAsr,
   processing,
   used,
+  devQuota,
   onSent,
   draft,
   setDraft,
 }: Props) {
   const file = useRef<HTMLInputElement>(null)
+  const editor = useRef<HTMLTextAreaElement>(null)
   const [examples, setExamples] = useState(false)
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [sending, setSending] = useState(false)
+  const [resetDone, setResetDone] = useState(false)
+  useEffect(() => {
+    if (!resetDone) return
+    const timer = setTimeout(() => setResetDone(false), 1600)
+    return () => clearTimeout(timer)
+  }, [resetDone])
   const [nextRecording, setNextRecording] = useState<Blob>()
   const busy = working || transcribing || sending
   // A recording can finish after the user has typed or selected a different draft.
@@ -168,8 +187,24 @@ export default function Composer({
       setTranscribing(false)
     }
   }
+  async function resetQuota() {
+    setWorking(true)
+    setError('')
+    try {
+      await request('dev/quota/reset', {}, { headers: { 'X-Nota-Account': encodeURIComponent(owner) } })
+      if (!active.current) return
+      setResetDone(true)
+      onSent()
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setWorking(false)
+    }
+  }
   // The server can acknowledge a replay even with no daily slots left.
-  const cannotSend = pending || busy || recording || modeChanged || (!draft.trim() && !(wav && asr))
+  const needsText = !!wav && !asr && !draft.trim()
+  const locked = pending || busy || recording || modeChanged
+  const cannotSend = locked || (!draft.trim() && !(wav && asr))
   async function submit() {
     if (cannotSend) return
     const payload = { text: draft.trim(), ...clip }
@@ -217,14 +252,16 @@ export default function Composer({
     if (recording) return held ? '正在录音，松开按键结束。' : '正在录音，说完点「停止」'
     if (sending)
       return nextRecording ? '下一段已录好，正在等上一段提交完成…' : '正在提交，可以按住快捷键录下一段。'
-    if (!wav) return localAsr ? '点「录音」说话，停止后自动转成文字。' : '记下一个想法，或问问之前的事…'
-    if (!asr) return '离线模式请填入录音的原话'
+    if (!wav)
+      return localAsr ? '有问题就问，也可以录音，停止后自动转成文字。' : '记下一个想法，或问问之前的事…'
+    if (!asr) return '在这里填写录音原话，填好就能提交'
     return localAsr ? '可先试转写，或直接提交录音' : '可输入原话，留空则发送给转写服务'
   }
   function recordingStatus() {
     if (transcribing) return '正在本机转写，不扣次数。'
     if (original && draft.trim()) return '已在本机转写，请核对人名和数字。'
-    if (draft.trim() || !asr) return '将使用上方填写的原话。'
+    if (needsText) return '语音转写未开启，请先填写原话。'
+    if (draft.trim()) return '将使用上方填写的原话。'
     return localAsr ? '录音将在本机转写。' : '提交后将发送给已配置的转写服务。'
   }
   function shortcutHint() {
@@ -242,6 +279,7 @@ export default function Composer({
     <section aria-label="新建便签">
       <div className="composer paper">
         <textarea
+          ref={editor}
           id="draft"
           aria-label="便签内容"
           placeholder={placeholder()}
@@ -274,7 +312,7 @@ export default function Composer({
             </div>
             <small role="status">
               {recordingStatus()}
-              {processing === 'live/local'
+              {processing === 'live/local' || processing === 'live/manual'
                 ? '提交后，文字会发给模型服务，录音随便签保存在本机。'
                 : '提交后录音随便签保存。'}
             </small>
@@ -348,10 +386,20 @@ export default function Composer({
             <small className="desktop" role="status">
               {shortcutHint()}
             </small>
-            <button className="primary send" disabled={cannotSend} onClick={submit}>
-              {busy ? <LoaderCircle className="spin" /> : <Send />}
-              {sending ? '提交中' : wav && !draft.trim() && asr && !transcribing ? '转写并提交' : '提交'}
-            </button>
+            {needsText ? (
+              <button className="primary send" disabled={locked} onClick={() => editor.current?.focus()}>
+                填写原话
+              </button>
+            ) : (
+              <button className="primary send" disabled={cannotSend} onClick={submit}>
+                {busy ? <LoaderCircle className="spin" /> : <Send />}
+                {sending
+                  ? '提交中'
+                  : wav && !draft.trim() && asr && !transcribing
+                    ? '转写并提交'
+                    : '提交'}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -374,11 +422,7 @@ export default function Composer({
           <div className="stack">
             <p className="sub">
               选择后会替换当前草稿，不会自动播放或提交。
-              {asr
-                ? localAsr
-                  ? '可试用本机转写。'
-                  : '可提交给转写服务。'
-                : '离线模式会同时填入标注原话。'}
+              {asr ? (localAsr ? '可试用本机转写。' : '可提交给转写服务。') : '将同时填入样本原话。'}
               提交样本和正常记录一样消耗额度。
             </p>
             {[
@@ -437,7 +481,20 @@ export default function Composer({
             <i key={n} className={n < used ? 'used' : ''} />
           ))}
         </span>
-        今日剩余 {10 - used} / 10 次
+        <span aria-live="polite">今日剩余 {10 - used} / 10 次</span>
+        {devQuota && (
+          <button
+            type="button"
+            className="quota-reset"
+            aria-label="重置今日额度"
+            title="本地开发 · 恢复当前账号今日 10 次额度，保留所有记录"
+            disabled={busy || recording || pending}
+            onClick={resetQuota}
+          >
+            <RotateCcw aria-hidden />
+            {resetDone && used === 0 ? '已重置' : '重置'}
+          </button>
+        )}
       </div>
     </section>
   )

@@ -22,7 +22,11 @@ export function provider(profile: 'A' | 'B' | 'ASR', settings = process.env) {
   }
   const base = urlSetting?.replace(/\/+$/, '')
   const model = env('MODEL')
-  const key = profile === 'B' && settings.NOTA_B_URL?.trim() ? settings.NOTA_B_KEY?.trim() : env('KEY')
+  // The shared DeepSeek key belongs only to A's official endpoint and B inheriting it.
+  const separateB = profile === 'B' && !!settings.NOTA_B_URL?.trim()
+  let key = separateB ? settings.NOTA_B_KEY?.trim() : env('KEY')
+  if (!key && !separateB && profile !== 'ASR' && base === 'https://api.deepseek.com')
+    key = settings.DEEPSEEK_API_KEY?.trim()
   if (!base || !model) throw new ServiceError('配置不完整 · ' + profile)
   let url: URL
   try {
