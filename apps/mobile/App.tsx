@@ -13,6 +13,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import * as SecureStore from 'expo-secure-store'
 import { ApiError, NotaClient, pair, serverUrl, type Connection } from '@nota/client'
 import Notebook from './Notebook'
+import { reminders } from './notifications'
 import { Brand, Button, ErrorText, ui } from './ui'
 
 const key = 'nota.mobile.connection.v1'
@@ -135,12 +136,18 @@ export default function App() {
 
   async function forget(message: string) {
     setSession(undefined)
-    setNotice(message)
+    const notices = [message]
+    try {
+      await reminders?.clear()
+    } catch {
+      notices.push('未能清除本机提醒，请在系统设置中关闭 Nota 通知。')
+    }
     try {
       await SecureStore.deleteItemAsync(key, storage)
     } catch {
-      setNotice('本机凭据未能清除，请在电脑撤销此手机的连接。')
+      notices.push('本机凭据未能清除，请在电脑撤销此手机的连接。')
     } finally {
+      setNotice(notices.filter(Boolean).join(' '))
       setSession(null)
     }
   }

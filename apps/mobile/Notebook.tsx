@@ -1,10 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, AppState, FlatList, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
+import {
+  Alert,
+  AppState,
+  FlatList,
+  Keyboard,
+  Linking,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+} from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
-import { ApiError, NotaClient, type Connection, type State, type Run } from '@nota/client'
+import {
+  ApiError,
+  NotaClient,
+  formatReminderTime,
+  type Connection,
+  type State,
+  type Run,
+} from '@nota/client'
 import { Brand, Button, ErrorText, ui } from './ui'
 import { useVoice } from './useVoice'
+import { useHistory } from './useHistory'
+import { reminders } from './notifications'
+import type { ReminderState, ReminderStatus } from './reminders'
 
 const date = (stamp: string) =>
   new Date(stamp).toLocaleString('zh-CN', {
@@ -26,10 +46,61 @@ function status(r: Run) {
     case 'cancelled':
       return '已放弃'
     case 'confirmed':
-      return '已创建待办'
+      return r.result?.proposal?.remindAt ? '提醒已保存' : '已创建待办'
     default:
       return '已记录'
   }
+}
+
+function Reminder({
+  time,
+  done,
+  status,
+  disabled,
+  enable,
+}: {
+  time: string
+  done?: boolean
+  status?: ReminderStatus
+  disabled: boolean
+  enable: () => void
+}) {
+  const retry = status === 'failed' || status === 'denied'
+  const message = !reminders
+    ? '本机不支持定时通知'
+    : {
+        scheduled: '已安排本机通知',
+        failed: '未能核实本机通知，请重试',
+        denied: '请在系统设置中允许通知，再重试',
+        off: '本机通知未开启',
+        elapsed: '提醒时间已过',
+      }[status ?? 'off']
+  return (
+    <View style={ui.quote}>
+      <Text style={ui.label}>{formatReminderTime(time)} · 上海时间</Text>
+      <Text style={ui.muted}>{done ? '待办已完成' : '电脑已保存 · ' + message}</Text>
+      {!done && reminders && (retry || status === 'off') && (
+        <View style={ui.row}>
+          {status === 'denied' && (
+            <Button
+              disabled={disabled}
+              label="打开设置"
+              onPress={() =>
+                Linking.openSettings().catch(() =>
+                  Alert.alert('请手动打开系统设置，允许 Nota 发送通知。'),
+                )
+              }
+            />
+          )}
+          <Button
+            disabled={disabled}
+            label={retry ? '重试本机通知' : '在本机开启提醒'}
+            onPress={enable}
+          />
+        </View>
+      )}
+    </View>
+  )
 }
 
 function Note({
@@ -38,21 +109,30 @@ function Note({
   decide,
   play,
   playing,
+  reminder,
 }: {
   run: Run
   disabled: boolean
   decide: (action: 'verify' | 'cancel' | 'confirm') => void
   play: () => void
   playing: boolean
+  reminder?: React.ReactNode
 }) {
   const title = run.result?.proposal?.title || run.result?.summary || run.input
+  const remindAt = run.result?.proposal?.remindAt
   return (
     <View style={ui.card}>
       <View style={[ui.row, ui.spread]}>
         <Text style={ui.muted}>{date(run.created)}</Text>
         <Text style={ui.label}>{status(run)}</Text>
       </View>
-      <Text style={ui.subtitle}>{title || '正在转写录音…'}</Text>
+      <Text selectable style={ui.subtitle}>
+        {title || '正在转写录音…'}
+      </Text>
+      {remindAt &&
+        (reminder ?? (
+          <Text style={ui.label}>提醒时间 · {formatReminderTime(remindAt)}（上海时间）</Text>
+        ))}
       {!!run.input && title !== run.input && (
         <Text selectable style={ui.body}>
           原话 · {run.input}
@@ -78,13 +158,19 @@ function Note({
       {run.proposal === 'pending' && (
         <>
           <Text style={ui.muted}>
-            {run.verified ? '确认后将加入待办' : '请先核对原话'}
+            {!run.verified
+              ? '请先核对原话'
+              : !remindAt
+                ? '确认后将加入待办'
+                : reminders
+                  ? '确认后将保存到电脑并申请本机通知。提醒内容可能显示在锁定屏幕上。'
+                  : '确认后将保存到电脑。本机不支持定时通知。'}
             {run.expires && ' · ' + date(run.expires) + ' 前有效'}
           </Text>
           <View style={ui.row}>
             <Button
               primary
-              label="确认创建"
+              label={remindAt ? '确认提醒' : '确认创建'}
               disabled={disabled || !run.verified}
               onPress={() => decide('confirm')}
             />
@@ -113,7 +199,10 @@ export default function Notebook({
   const [previewing, setPreviewing] = useState(false)
   const busy = working || voice.active
   const [error, setError] = useState('')
-  const [tasks, setTasks] = useState(false)
+  const [view, setView] = useState<'notes' | 'history' | 'tasks'>('notes')
+  const tasks = view === 'tasks'
+  const browsing = view === 'history'
+  const [local, setLocal] = useState<ReminderState>({ byRun: {}, warning: '' })
   const [playing, setPlaying] = useState('')
   const [active, setActive] = useState(true)
   const player = useAudioPlayer(null, { allowsExternalPlayback: false })
@@ -135,10 +224,11 @@ export default function Notebook({
     },
     [onExit],
   )
+  const history = useHistory(client, active && browsing, fail)
 
   // Discard a refresh if a newer refresh or sign-out has started in the meantime.
   const refresh = useCallback(
-    async (checkDevice = false) => {
+    async (checkDevice = false, enableRun?: string) => {
       const version = ++revision.current
       try {
         const [data, device] = await Promise.all([
@@ -146,6 +236,9 @@ export default function Notebook({
           checkDevice ? client.device() : undefined,
         ])
         if (version !== revision.current) return
+        const snapshot = await reminders?.sync(data.todos, enableRun)
+        if (version !== revision.current) return
+        if (snapshot) setLocal(snapshot)
         if (device) setDevice(device)
         setState(data)
         setError('')
@@ -202,7 +295,7 @@ export default function Notebook({
     player.play()
   }
 
-  async function perform(work: () => Promise<void>, reload = true) {
+  async function perform(work: () => Promise<void>, reload = true, enableRun?: string) {
     if (sending.current) return
     sending.current = true
     revision.current++
@@ -210,7 +303,10 @@ export default function Notebook({
     setError('')
     try {
       await work()
-      if (reload) await refresh()
+      if (reload) {
+        await refresh(false, enableRun)
+        if (browsing) await history.reload()
+      }
     } catch (e) {
       fail(e)
     } finally {
@@ -244,7 +340,7 @@ export default function Notebook({
     })
   }
   function disconnect() {
-    Alert.alert('断开此手机？', '本机登录信息将被清除，便签与待办仍保留在电脑上。', [
+    Alert.alert('断开此手机？', '本机登录信息和定时通知将被清除，便签与待办仍保留在电脑上。', [
       { text: '取消', style: 'cancel' },
       {
         text: '断开',
@@ -263,6 +359,20 @@ export default function Notebook({
     ])
   }
   const todos = state?.todos ?? []
+  const remindersByRun = new Map(todos.filter((t) => t.remind_at).map((t) => [t.run, t]))
+  function reminder(run: string) {
+    const todo = remindersByRun.get(run)
+    if (!todo?.remind_at) return
+    return (
+      <Reminder
+        time={todo.remind_at}
+        done={todo.done}
+        status={local.byRun[run]}
+        disabled={busy}
+        enable={() => perform(() => refresh(false, run), false)}
+      />
+    )
+  }
   const exhausted = (state?.used ?? 0) >= 10
   const header = (
     <View style={{ gap: 16 }}>
@@ -274,20 +384,50 @@ export default function Notebook({
         <Text style={ui.muted}>
           {connection.owner} · {state ? '今天已用 ' + state.used + ' / 10 次' : '正在连接服务'}
         </Text>
-        <Text style={ui.title}>{tasks ? '我的待办' : '随手记'}</Text>
+        <Text style={ui.title}>{tasks ? '我的待办' : browsing ? '对话记录' : '随手记'}</Text>
       </View>
       <View style={ui.row}>
-        <Button primary={!tasks} label="便签" disabled={busy} onPress={() => setTasks(false)} />
+        <Button
+          primary={view === 'notes'}
+          label="便签"
+          disabled={busy}
+          onPress={() => setView('notes')}
+        />
+        <Button primary={browsing} label="历史" disabled={busy} onPress={() => setView('history')} />
         <Button
           primary={tasks}
           disabled={busy}
           label={'待办 · ' + todos.filter((t) => !t.done).length}
-          onPress={() => setTasks(true)}
+          onPress={() => setView('tasks')}
         />
-        <Button label="刷新" disabled={busy} onPress={() => refresh(true)} />
+        <Button
+          label="刷新"
+          disabled={busy}
+          onPress={() => {
+            void refresh(true)
+            if (browsing) void history.reload()
+          }}
+        />
       </View>
       <ErrorText message={error} />
-      {state && device && !tasks && (
+      <ErrorText message={local.warning} />
+      {browsing && <ErrorText message={history.error} />}
+      {browsing && (
+        <TextInput
+          accessibilityLabel="搜索对话记录"
+          style={ui.field}
+          maxLength={2000}
+          placeholder="搜索原话、摘要和待办"
+          placeholderTextColor="#71817b"
+          clearButtonMode="while-editing"
+          returnKeyType="search"
+          editable={!busy}
+          value={history.query}
+          onChangeText={history.setQuery}
+          onSubmitEditing={() => Keyboard.dismiss()}
+        />
+      )}
+      {state && device && view === 'notes' && (
         <View style={ui.card}>
           <TextInput
             style={[ui.body, { minHeight: 90, textAlignVertical: 'top' }]}
@@ -405,7 +545,11 @@ export default function Notebook({
           )}
         </View>
       )}
-      {state && <Text style={ui.subtitle}>{tasks ? '待办清单' : '最近记录'}</Text>}
+      {state && (
+        <Text style={ui.subtitle}>
+          {tasks ? '待办清单' : browsing ? (history.query.trim() ? '搜索结果' : '全部对话') : '最近记录'}
+        </Text>
+      )}
     </View>
   )
   if (!active)
@@ -416,47 +560,82 @@ export default function Notebook({
     )
   return (
     <FlatList<Run | State['todos'][number]>
-      key={String(tasks)}
-      data={tasks ? todos : state?.runs}
+      key={view}
+      data={tasks ? todos : browsing ? history.items : state?.runs}
       contentContainerStyle={ui.stack}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       keyExtractor={(item) => item.id}
       ListHeaderComponent={header}
       ListEmptyComponent={
-        state ? (
+        state && !error && !(browsing && (history.loading || history.error)) ? (
           <Text style={ui.muted}>
-            {tasks ? '确认一条待办后，就可以在这里勾选。' : '试用一次录音样本，熟悉第一条便签。'}
+            {tasks
+              ? '确认一条待办后，就可以在这里勾选。'
+              : browsing
+                ? history.query.trim()
+                  ? '没有找到相关对话，请换个关键词。'
+                  : '还没有对话记录。'
+                : '试用一次录音样本，熟悉第一条便签。'}
           </Text>
+        ) : undefined
+      }
+      ListFooterComponent={
+        browsing && (history.loading || history.more) ? (
+          <Button
+            label={history.loading ? '正在查找…' : '加载更早的记录'}
+            disabled={busy || history.loading}
+            onPress={history.next}
+          />
         ) : undefined
       }
       renderItem={({ item }) =>
         'done' in item ? (
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: item.done, disabled: busy }}
-            style={[ui.card, ui.row]}
-            disabled={busy}
-            onPress={() => perform(() => client.toggle(item.id, !item.done))}
-          >
-            <Text style={ui.label}>{item.done ? '✓' : '○'}</Text>
-            <Text
-              style={[
-                ui.body,
-                { flex: 1 },
-                item.done && { textDecorationLine: 'line-through', color: '#52655e' },
-              ]}
+          <View style={ui.card}>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: item.done, disabled: busy }}
+              style={ui.row}
+              disabled={busy}
+              onPress={() =>
+                perform(async () => {
+                  await client.toggle(item.id, !item.done)
+                  if (item.remind_at && !item.done)
+                    await reminders
+                      ?.cancel(item.run)
+                      .catch(() =>
+                        setLocal((old) => ({ ...old, warning: '未能取消本机通知，请刷新重试。' })),
+                      )
+                })
+              }
             >
-              {item.title}
-            </Text>
-          </Pressable>
+              <Text style={ui.label}>{item.done ? '✓' : '○'}</Text>
+              <Text
+                style={[
+                  ui.body,
+                  { flex: 1 },
+                  item.done && { textDecorationLine: 'line-through', color: '#52655e' },
+                ]}
+              >
+                {item.title}
+              </Text>
+            </Pressable>
+            {reminder(item.run)}
+          </View>
         ) : (
           <Note
             run={item}
             disabled={busy}
             playing={playing === item.id}
             play={() => play(item.id)}
-            decide={(action) => perform(() => client.decide(item.id, action))}
+            reminder={item.proposal === 'confirmed' ? reminder(item.id) : undefined}
+            decide={(action) =>
+              perform(
+                () => client.decide(item.id, action),
+                true,
+                action === 'confirm' && item.result?.proposal?.remindAt ? item.id : undefined,
+              )
+            }
           />
         )
       }
