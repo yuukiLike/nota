@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import type { Todo } from '@nota/client'
 import { ReminderScheduler, type NotificationDriver } from '../apps/mobile/reminders.ts'
 
@@ -91,4 +92,39 @@ test('手机提醒 · 普通待办和过期时间不申请权限，解绑清理�
   await Promise.all([scheduler.sync([order], order.run), scheduler.clear()])
   assert.deepEqual([...pending], ['unrelated'])
   assert.deepEqual([...delivered], ['unrelated'])
+})
+
+test('手机提醒 · 清除已展示通知失败后，解绑不能误删随后开启的新提醒', async () => {
+  const { scheduler, driver, pending } = phone()
+  const read = driver.pending
+  driver.pending = async () => {
+    driver.pending = read
+    await setImmediate()
+    return read()
+  }
+  driver.dismissDelivered = async () => {
+    throw Error('无法移除已展示通知')
+  }
+
+  const clearing = assert.rejects(scheduler.clear(), /无法移除已展示通知/)
+  const next = scheduler.sync([order], order.run)
+  await clearing
+  assert.equal((await next).byRun[order.run], 'scheduled')
+  await setImmediate()
+  assert.deepEqual([...pending], ['nota-reminder-' + order.run])
+})
+
+test('手机提醒 · 读取待发提醒失败时，解绑仍等待已展示通知清理完毕', async () => {
+  const { scheduler, driver, delivered } = phone()
+  delivered.add('nota-reminder-old')
+  driver.pending = async () => {
+    throw Error('无法读取待发提醒')
+  }
+  const dismiss = driver.dismissDelivered
+  driver.dismissDelivered = async (prefix) => {
+    await setImmediate()
+    await dismiss(prefix)
+  }
+  await assert.rejects(scheduler.clear(), /无法读取待发提醒/)
+  assert.equal(delivered.size, 0)
 })

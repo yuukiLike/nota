@@ -12,6 +12,13 @@ export type ReminderStatus = 'scheduled' | 'off' | 'denied' | 'failed' | 'elapse
 export type ReminderState = { byRun: Record<string, ReminderStatus>; warning: string }
 const prefix = 'nota-reminder-'
 
+// A failed cleanup must not release the queue while sibling operations are still running.
+export async function waitForCleanup(tasks: Promise<unknown>[]) {
+  const results = await Promise.allSettled(tasks)
+  const failure = results.find((result) => result.status === 'rejected')
+  if (failure) throw failure.reason
+}
+
 // Refreshes, iOS permission prompts and sign-out can overlap. Only one operation
 // may change the native queue at a time. The server never marks a phone as armed.
 export class ReminderScheduler {
@@ -40,7 +47,7 @@ export class ReminderScheduler {
   clear() {
     return this.enqueue(async () => {
       this.failed.clear()
-      await Promise.all([this.prune(new Map()), this.driver.dismissDelivered(prefix)])
+      await waitForCleanup([this.prune(new Map()), this.driver.dismissDelivered(prefix)])
     })
   }
 

@@ -1,5 +1,5 @@
 import * as Notifications from 'expo-notifications'
-import { ReminderScheduler } from './reminders'
+import { ReminderScheduler, waitForCleanup } from './reminders'
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -34,7 +34,7 @@ export const reminders = new ReminderScheduler({
   cancel: Notifications.cancelScheduledNotificationAsync,
   async dismissDelivered(prefix) {
     const visible = await Notifications.getPresentedNotificationsAsync()
-    await Promise.all(
+    await waitForCleanup(
       visible
         .filter(({ request }) => request.identifier.startsWith(prefix))
         .map(({ request }) => Notifications.dismissNotificationAsync(request.identifier)),
