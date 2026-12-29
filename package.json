@@ -7,6 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "agent": "node --import tsx apps/lab/agent/start.ts",
     "dev": "pnpm build && pnpm start",
     "dev:lab": "pnpm --filter @nota/lab build && node --import tsx --import ./scripts/env.mjs apps/lab/server.ts",
     "start": "node --import tsx --import ./scripts/env.mjs apps/api/start.ts",
@@ -15,6 +16,7 @@
     "fixtures:audio": "node scripts/audio.mjs",
     "typecheck": "tsc --noEmit && pnpm --filter @nota/mobile typecheck",
     "test": "tsx --test tests/*.test.ts",
+    "test:agent": "tsx tests/agent-lesson.ts",
     "test:web": "tsx tests/browser.ts",
     "proof": "tsx tests/quota.ts",
     "check": "pnpm typecheck && pnpm test && pnpm build && pnpm smoke && pnpm proof && pnpm test:web",
