@@ -245,6 +245,7 @@ export async function decide(
   owner: string,
   id: string,
   action: 'verify' | 'cancel' | 'confirm',
+  verify = false,
 ) {
   return transaction(pool, async (c: PoolClient) => {
     const row = (
@@ -268,10 +269,12 @@ export async function decide(
       await c.query("UPDATE nota_runs SET proposal='cancelled' WHERE id=$1", [id])
       return { cancelled: true }
     }
-    if (!row.verified) throw new HttpError(409, '请先核对录音原话')
+    if (!row.verified && !verify) throw new HttpError(409, '请先核对录音原话')
     if (!proposal) throw new HttpError(409, '没有可确认的提议')
+    // Verify only as part of a valid confirmation. An expired or cancelled
+    // proposal must not make an unchecked transcript available to search.
     const accepted = await c.query(
-      `UPDATE nota_runs SET proposal='confirmed'
+      `UPDATE nota_runs SET proposal='confirmed',verified=true
        WHERE id=$1 AND proposal='pending' AND expires>clock_timestamp()
        AND ($2::timestamptz IS NULL OR $2>clock_timestamp())`,
       [id, proposalDeadline(proposal)],

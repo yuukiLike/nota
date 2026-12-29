@@ -57,6 +57,7 @@ export function AppleExport({
   return (
     <View style={{ gap: 6 }}>
       <Button
+        primary={calendar && !todo}
         label={calendar ? '添加到 Apple 日历' : '存入 Apple 提醒事项'}
         disabled={disabled}
         onPress={save}

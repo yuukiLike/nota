@@ -257,8 +257,11 @@ export class NotaClient {
       key,
     )
   }
-  async decide(id: string, action: 'verify' | 'confirm' | 'cancel') {
-    await this.call('nota/runs/' + encodeURIComponent(id) + '/' + action, {})
+  async decide(id: string, action: 'verify' | 'confirm' | 'cancel', options?: { verify: true }) {
+    await this.call(
+      'nota/runs/' + encodeURIComponent(id) + '/' + action,
+      action === 'confirm' && options?.verify ? { verify: true } : {},
+    )
   }
   async toggle(id: string, done: boolean) {
     await this.call('nota/todos/' + encodeURIComponent(id), { done }, 'PATCH')

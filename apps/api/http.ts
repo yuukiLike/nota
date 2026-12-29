@@ -97,6 +97,7 @@ const submit = z
   .strict()
   .refine(({ recordingId, wav }) => !recordingId || !!wav)
 const empty = z.object({}).strict()
+const confirmation = z.object({ verify: z.literal(true).optional() }).strict()
 const appleAction = z.union([
   z.object({ action: z.literal('reserve') }).strict(),
   z.object({ action: z.enum(['complete', 'release']), attempt: z.string().uuid() }).strict(),
@@ -405,8 +406,9 @@ export function createAPI(
   for (const action of ['verify', 'confirm', 'cancel'] as const) {
     app.post('/api/nota/runs/:id/' + action, async (req) => {
       const owner = await auth(req)
-      empty.parse(req.body)
-      return decide(pool, owner, params.parse(req.params).id, action)
+      const options: { verify?: true } =
+        action === 'confirm' ? confirmation.parse(req.body) : empty.parse(req.body)
+      return decide(pool, owner, params.parse(req.params).id, action, options.verify)
     })
   }
   app.post('/api/nota/todos/:id/reminder', async (req) => {

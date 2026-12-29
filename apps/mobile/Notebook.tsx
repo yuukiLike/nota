@@ -46,7 +46,7 @@ const date = (stamp: string) =>
 function status(r: Run) {
   if (r.state === 'failed') return '未完成'
   if (r.state !== 'ready') return '处理中'
-  if (!r.verified) return '待核对'
+  if (!r.verified && !r.proposal) return '待核对'
   switch (r.proposal) {
     case 'pending':
       return '待确认'
@@ -168,7 +168,8 @@ function Note({
   const title = run.result?.proposal?.title || run.result?.summary || run.input
   const remindAt = run.result?.proposal?.remindAt
   const calendar = run.result?.proposal?.calendar
-  const canVerify = !run.verified && run.state === 'ready'
+  const canVerify = !run.verified && run.state === 'ready' && run.proposal !== 'pending'
+  const nativeCalendar = !!calendar && !!apple
   return (
     <View style={ui.card}>
       <View style={[ui.row, ui.spread]}>
@@ -205,31 +206,28 @@ function Note({
           {canVerify && <Button disabled={disabled} label="原话无误" onPress={() => decide('verify')} />}
         </View>
       )}
-      {run.proposal === 'pending' && (
+      {run.proposal === 'pending' && run.result?.proposal && (
         <>
           <Text style={ui.muted}>
-            {!run.verified
-              ? '请先核对原话'
-              : calendar
-                ? '「存入 Nota」只保留日程记录。'
-                : !remindAt
-                  ? '确认后将加入待办'
-                  : reminders
-                    ? '「确认提醒」会申请 Nota 本机通知。提醒内容可能显示在锁定屏幕上。'
-                    : '确认后将保存到电脑。本机不支持定时通知。'}
-            {run.expires && ' · ' + date(run.expires) + ' 前有效'}
+            {!run.verified && '保存时一并确认录音原话。'}
+            {remindAt &&
+              (reminders
+                ? '「确认提醒」会申请 Nota 本机通知。提醒内容可能显示在锁定屏幕上。'
+                : '本机不支持定时通知。')}
+            {run.expires && date(run.expires) + ' 前有效'}
           </Text>
+          {nativeCalendar && <AppleExport calendar disabled={disabled} save={() => decide('apple')} />}
           <View style={ui.row}>
             <Button
-              primary
-              label={calendar ? '存入 Nota' : remindAt ? '确认提醒' : '确认创建'}
-              disabled={disabled || !run.verified}
+              primary={!nativeCalendar}
+              label={calendar ? '仅存入 Nota' : remindAt ? '确认提醒' : '确认创建'}
+              disabled={disabled}
               onPress={() => decide('confirm')}
             />
             <Button label="放弃" disabled={disabled} onPress={() => decide('cancel')} />
           </View>
-          {run.verified && run.result?.proposal && (
-            <AppleExport calendar={!!calendar} disabled={disabled} save={() => decide('apple')} />
+          {!calendar && (
+            <AppleExport calendar={false} disabled={disabled} save={() => decide('apple')} />
           )}
         </>
       )}
@@ -918,7 +916,12 @@ export default function Notebook({
             details={item.proposal === 'confirmed' ? details(item.id) : undefined}
             decide={(action) =>
               perform(async () => {
-                await client.decide(item.id, action === 'apple' ? 'confirm' : action)
+                const decision = action === 'apple' ? 'confirm' : action
+                await client.decide(
+                  item.id,
+                  decision,
+                  decision === 'confirm' && !item.verified ? { verify: true } : undefined,
+                )
                 if (action === 'apple') return saveApple(item.id, !!item.result?.proposal?.calendar)
                 if (action === 'confirm' && item.result?.proposal?.remindAt)
                   await enableReminder(item.id)

@@ -1,71 +1,89 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="454" viewBox="0 0 960 454" role="img" aria-labelledby="title description">
-  <title id="title">Nota 三端协作与任务处理</title>
-  <desc id="description">网页生成配对码。手机可提交、核对和接收提醒。运行 Nota 固件的 ESP32 设备通过 USB 按键控制 Mac 收音，桥接程序提交录音。Fastify 验证账号，PostgreSQL 在同一事务内登记任务和额度，后台 Agent 调用工具。网页用 SSE、手机用前台长轮询取回结果，由用户确认写入。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 472" width="960" height="472" role="img" aria-labelledby="title desc">
+  <title id="title">Nota 从录音到便签的处理流程</title>
+  <desc id="desc">网页、手机和 Mac 桥接程序向 Fastify 提交录音。PostgreSQL 保存任务和额度。Worker 领取任务，按需转写，由 Agent 查询历史、生成回答或提议，再写回结果。网页通过 SSE 获取更新，手机在前台长轮询。用户确认后才创建事项。</desc>
   <defs>
-    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse">
-      <path d="M0 .5 6 3.5 0 6.5Z" fill="#52617a"/>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto-start-reverse">
+      <path d="M0 1 6 4 0 7Z" fill="#537667"/>
     </marker>
     <style>
-      text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;fill:#243149}
-      .name{font-size:21px;font-weight:650}
-      .body{font-size:17px;fill:#374760}
-      .line{fill:none;stroke:#52617a;stroke-width:2;marker-end:url(#arrow)}
-      .label{font-size:16px;fill:#44536b}
-      .icon{stroke:#35425c;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
+      text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:18px;fill:#20392f}
+      .title{font-size:22px;font-weight:650}
+      .path{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:16px;fill:#50685d}
+      .label{font-size:17px;fill:#405f51}
+      .light{fill:#fff}
+      .card{fill:#fff;stroke:#c6d9cd;stroke-width:1.5}
+      .wire{fill:none;stroke:#537667;stroke-width:2;marker-end:url(#arrow)}
+      .icon{stroke:#186440;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2.1}
     </style>
   </defs>
-  <rect width="960" height="454" rx="20" fill="#f7f8fb"/>
-  <g stroke="#cbd3e0" fill="#fff">
-    <rect x="22" y="20" width="292" height="114" rx="13"/>
-    <rect x="334" y="20" width="292" height="114" rx="13"/>
-    <rect x="646" y="20" width="292" height="114" rx="13"/>
+  <rect width="960" height="472" rx="16" fill="#f5f9f6"/>
+
+  <!-- Clients -->
+  <g transform="translate(20 20)">
+    <rect width="292" height="92" rx="12" class="card"/>
+    <rect x="18" y="23" width="46" height="46" rx="10" fill="#e4f4e9"/>
+    <g class="icon" transform="translate(25 28)">
+      <rect x="4" y="6" width="28" height="19" rx="2"/><path d="M18 25v5m-7 0h14"/>
+    </g>
+    <text x="80" y="39" class="title">网页</text>
+    <text x="80" y="65" class="path">apps/web</text>
   </g>
-  <g transform="translate(40 38)">
-    <rect width="36" height="36" rx="10" fill="#ffdf78"/>
-    <g class="icon"><rect x="7" y="8" width="22" height="16" rx="2"/><path d="M18 24v4m-6 0h12"/></g>
-    <text x="46" y="26" class="name">网页</text>
-    <text y="62" class="body">生成配对码，录入便签</text>
-    <text y="85" class="body">核对原话，确认或放弃提议</text>
+  <g transform="translate(334 20)">
+    <rect width="292" height="92" rx="12" class="card"/>
+    <rect x="18" y="23" width="46" height="46" rx="10" fill="#e4f4e9"/>
+    <g class="icon" transform="translate(25 28)">
+      <rect x="9" y="3" width="18" height="30" rx="3"/><path d="M16 28h4"/>
+    </g>
+    <text x="80" y="39" class="title">手机 App</text>
+    <text x="80" y="65" class="path">apps/mobile</text>
   </g>
-  <g transform="translate(352 38)">
-    <rect width="36" height="36" rx="10" fill="#bce8cf"/>
-    <g class="icon"><rect x="10" y="5" width="16" height="26" rx="3"/><path d="M16 27h4"/></g>
-    <text x="46" y="26" class="name">手机 App</text>
-    <text y="62" class="body">配对后录音、核对、勾选待办</text>
-    <text y="85" class="body">iPhone 在本机安排通知</text>
+  <g transform="translate(648 20)">
+    <rect width="292" height="92" rx="12" class="card"/>
+    <rect x="18" y="23" width="46" height="46" rx="10" fill="#e4f4e9"/>
+    <g class="icon" transform="translate(25 28)">
+      <rect x="7" y="7" width="22" height="22" rx="4"/>
+      <path d="M13 4v3m10-3v3M13 29v3m10-3v3M4 13h3m-3 10h3m22-10h3m-3 10h3"/>
+      <circle cx="18" cy="18" r="5"/>
+    </g>
+    <text x="80" y="39" class="title">ESP32 + Mac</text>
+    <text x="80" y="65" class="path">apps/bridge</text>
   </g>
-  <g transform="translate(664 38)">
-    <rect width="36" height="36" rx="10" fill="#ccdefe"/>
-    <g class="icon"><rect x="9" y="9" width="18" height="18" rx="4"/><path d="M14 6v3m8-3v3m-8 18v3m8-3v3M6 14h3m-3 8h3m18-8h3m-3 8h3"/><circle cx="18" cy="18" r="4"/></g>
-    <text x="46" y="26" class="name">ESP32 + Mac</text>
-    <text y="62" class="body">Nota 固件经 USB 传递按键</text>
-    <text y="85" class="body">Mac 桥接程序收音并配对</text>
+  <path d="M92 116v54" class="wire" marker-start="url(#arrow)"/>
+  <path d="M390 116v54" class="wire" marker-start="url(#arrow)"/>
+  <path d="M709 112v58" class="wire"/>
+  <text x="110" y="149" class="label">提交 · SSE 更新</text>
+  <text x="408" y="149" class="label">提交 · 前台长轮询</text>
+  <text x="727" y="149" class="label">提交 Mac 录音</text>
+
+  <!-- The API and Worker exchange tasks through PostgreSQL. -->
+  <rect x="20" y="174" width="920" height="72" rx="12" fill="#194c37"/>
+  <text x="42" y="218" class="title light">Fastify · TypeScript</text>
+  <text x="271" y="216" class="path" style="fill:#d2f0de">apps/api/http.ts</text>
+  <text x="917" y="216" text-anchor="end" class="light">校验账号与设备　·　返回任务 ID　·　确认后保存事项</text>
+  <path d="M94 250v58" class="wire" marker-start="url(#arrow)"/>
+  <text x="112" y="285" class="label">提交任务 · 查询结果</text>
+
+  <rect x="20" y="312" width="338" height="140" rx="12" class="card"/>
+  <text x="42" y="349" class="title">PostgreSQL</text>
+  <text x="42" y="379" class="path">packages/database/schema.sql</text>
+  <text x="42" y="424">录音去重 · 预占额度 · 任务入队</text>
+  <path d="M363 364h104" class="wire"/>
+  <path d="M467 401H363" class="wire"/>
+  <g class="label" text-anchor="middle">
+    <text x="415" y="351" class="label">取任务</text>
+    <text x="415" y="430" class="label">写结果</text>
   </g>
-  <path d="M88 139v57" class="line" marker-start="url(#arrow)"/>
-  <path d="M393 139v57" class="line" marker-start="url(#arrow)"/>
-  <path d="M710 134v62" class="line"/>
-  <g class="label">
-    <text x="103" y="173">提交 · SSE 更新</text>
-    <text x="408" y="173">提交 · 前台长轮询</text>
-    <text x="725" y="173">核对后提交录音</text>
-  </g>
-  <rect x="22" y="201" width="916" height="64" rx="12" fill="#243149"/>
-  <text x="43" y="240" class="name" style="fill:#fff">Node.js · Fastify</text>
-  <text x="913" y="239" text-anchor="end" font-size="18" style="fill:#f3f6ff">验证账号与设备　·　分发处理结果　·　收到确认后保存事项</text>
-  <path d="M104 270v48" class="line" marker-start="url(#arrow)"/>
-  <text x="120" y="300" class="label">登记任务 · 读取结果</text>
-  <rect x="22" y="323" width="392" height="111" rx="13" fill="#fff" stroke="#cbd3e0"/>
-  <text x="42" y="357" class="name">PostgreSQL</text>
-  <text x="42" y="388" class="body">任务入队与占用额度在同一事务中完成</text>
-  <text x="42" y="413" class="body">按录音编号去重，最终失败返还额度</text>
-  <rect x="546" y="323" width="392" height="111" rx="13" fill="#eaf1ff" stroke="#afc7f5"/>
-  <text x="566" y="357" class="name">后台 Agent · Vercel AI SDK</text>
-  <text x="566" y="388" class="body">按需转写，选择工具检索原话</text>
-  <text x="566" y="413" class="body">返回回答，或拟建待办、提醒和日程</text>
-  <path d="M424 366h112" class="line"/>
-  <path d="M536 395H424" class="line"/>
-  <g text-anchor="middle" class="label">
-    <text x="480" y="356">取任务</text>
-    <text x="480" y="418">写结果</text>
+
+  <rect x="472" y="312" width="468" height="140" rx="12" class="card"/>
+  <text x="494" y="349" class="title">后台 Worker</text>
+  <text x="650" y="348" class="path">apps/api/worker.ts</text>
+  <rect x="494" y="367" width="134" height="68" rx="8" fill="#eef4f0"/>
+  <rect x="673" y="367" width="245" height="68" rx="8" fill="#e2f4e8"/>
+  <path d="M632 401h37" class="wire"/>
+  <g text-anchor="middle">
+    <text x="561" y="394" font-weight="650">ASR 转写</text>
+    <text x="561" y="419" class="label">有原文则跳过</text>
+    <text x="795" y="394" font-weight="650">Agent · Vercel AI SDK</text>
+    <text x="795" y="419" class="label">LLM 或离线规则调用工具</text>
   </g>
 </svg>
