@@ -1,0 +1,23 @@
+.task-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.task-row:last-child,
+.task-row .todo {
+  border-bottom: 0;
+}
+.task-row .todo {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.task-row .secondary {
+  margin: 10px 20px;
+  font-size: 13px;
+}
+@media (max-width: 540px) {
+  .task-row .secondary {
+    margin: 0 14px 16px 45px;
+  }
+}

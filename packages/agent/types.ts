@@ -2,15 +2,18 @@ import type { Note } from '@nota/memory/types'
 
 export type { Note, Search } from '@nota/memory/types'
 
+export type CalendarEvent = { startAt: string; endAt: string; alarmMinutesBefore?: number }
+
 export type Event =
   | { tool: 'search_notes'; query: string; ids: string[] }
   | { tool: 'create_todo'; title: string; sourceIds: string[] }
   | { tool: 'set_reminder'; title: string; sourceIds: string[]; remindAt: string }
+  | { tool: 'create_calendar_event'; title: string; sourceIds: string[]; calendar: CalendarEvent }
 export type Result = {
   summary: string
   events: Event[]
   sources: Note[]
-  proposal?: { title: string; sourceIds: string[]; remindAt?: string }
+  proposal?: { title: string; sourceIds: string[]; remindAt?: string; calendar?: CalendarEvent }
   tokens: number | null
   calls: number
 }

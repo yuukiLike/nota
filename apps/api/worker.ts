@@ -3,6 +3,7 @@ import type { Pool } from '@nota/database'
 import { searchBefore } from '@nota/memory'
 import { SpeechError } from '@nota/speech/errors'
 import { InvalidOutput, ServiceError, runAgent, type Model, type Result } from '@nota/agent'
+import { proposalDeadline } from './ledger.ts'
 
 export type Engine = {
   model: Model
@@ -59,7 +60,7 @@ export async function finish(pool: Pool, job: Job, outcome: Result | string) {
       failed ? null : outcome,
       failed ? outcome : null,
       pending ? 'pending' : null,
-      failed ? null : (outcome.proposal?.remindAt ?? null),
+      failed ? null : proposalDeadline(outcome.proposal),
     ],
   )
   return saved.rowCount === 1

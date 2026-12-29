@@ -27,6 +27,8 @@ function statusOf(error: unknown) {
   return error instanceof Error && 'status' in error ? error.status : undefined
 }
 
+export { canSaveApple } from '@nota/client/apple'
+
 // A failed cleanup must not release the queue while sibling operations are still running.
 export async function waitForCleanup(tasks: Promise<unknown>[]) {
   const results = await Promise.allSettled(tasks)
@@ -39,6 +41,7 @@ export async function waitForCleanup(tasks: Promise<unknown>[]) {
 export class ReminderScheduler {
   private queue = Promise.resolve()
   private failed = new Set<string>()
+  private written = new Set<string>()
 
   constructor(private driver: NotificationDriver) {}
 
@@ -51,7 +54,7 @@ export class ReminderScheduler {
     return next
   }
 
-  private async prune(keep: ReadonlyMap<string, Todo>) {
+  private async prune(keep: ReadonlySet<string>) {
     const pending = new Set(await this.driver.pending())
     const obsolete = [...pending].filter((id) => id.startsWith(prefix) && !keep.has(id))
     const results = await Promise.allSettled(obsolete.map((id) => this.driver.cancel(id)))
@@ -62,13 +65,17 @@ export class ReminderScheduler {
   clear() {
     return this.enqueue(async () => {
       this.failed.clear()
-      await waitForCleanup([this.prune(new Map()), this.driver.dismissDelivered(prefix)])
+      this.written.clear()
+      await waitForCleanup([this.prune(new Set()), this.driver.dismissDelivered(prefix)])
     })
   }
 
-  cancel(run: string) {
+  cancel(run: string, reason?: 'apple') {
     return this.enqueue(async () => {
       this.failed.delete(run)
+      // If iOS refuses cancellation and the network receipt is also lost,
+      // the next sync must retry cleanup instead of preserving both alarms.
+      if (reason === 'apple') this.written.add(run)
       await waitForCleanup([this.driver.cancel(prefix + run), this.driver.cancel(ownedPrefix + run)])
     })
   }
@@ -100,6 +107,7 @@ export class ReminderScheduler {
   ): Promise<ReminderStatus | undefined> {
     const todo = todos.find((item) => item.run === run)
     if (!todo?.remind_at || todo.done || !(Date.parse(todo.remind_at) > Date.now())) return
+    if (this.written.has(run) || (todo.apple && todo.apple !== 'off')) return
     if (todo.notification === 'other' && !takeover) return
     if (todo.notification === undefined) return (await this.sync(todos, run)).byRun[run]
     const when = new Date(todo.remind_at)
@@ -142,8 +150,18 @@ export class ReminderScheduler {
     return this.enqueue(async () => {
       const byRun: Record<string, ReminderStatus> = {}
       const future = new Map<string, Todo>()
+      const held = new Set<string>()
       for (const todo of todos) {
-        if (todo.done || !todo.remind_at) continue
+        if (todo.apple === 'saved') this.written.delete(todo.run)
+        if (todo.done || !todo.remind_at || todo.apple === 'saved' || this.written.has(todo.run))
+          continue
+        // While the Apple receipt is unresolved, keep an existing alarm but
+        // never recreate one that the local EventKit writer already removed.
+        if (todo.apple === 'here' || todo.apple === 'other') {
+          if (todo.notification === 'here' && Date.parse(todo.remind_at) > Date.now())
+            held.add(ownedPrefix + todo.run)
+          continue
+        }
         const when = Date.parse(todo.remind_at)
         if (!Number.isFinite(when)) byRun[todo.run] = 'failed'
         else if (when <= Date.now()) byRun[todo.run] = 'elapsed'
@@ -151,7 +169,7 @@ export class ReminderScheduler {
         else future.set((todo.notification === 'here' ? ownedPrefix : prefix) + todo.run, todo)
       }
       try {
-        const pending = await this.prune(future)
+        const pending = await this.prune(new Set([...held, ...future.keys()]))
         if (!future.size) return { byRun, warning: '' }
         const request = enableRun && future.get(prefix + enableRun)
         const legacy = request && request.notification === undefined ? request : undefined

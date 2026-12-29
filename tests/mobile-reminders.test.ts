@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { ApiError, type Todo } from '@nota/client'
-import { ReminderScheduler, type NotificationDriver } from '../apps/mobile/reminders.ts'
+import { canSaveApple, ReminderScheduler, type NotificationDriver } from '../apps/mobile/reminders.ts'
 
 const order: Todo = {
   id: 'todo-1',
@@ -43,6 +43,78 @@ function phone() {
 const here: Todo = { ...order, notification: 'here' }
 const other: Todo = { ...order, notification: 'other' }
 const off: Todo = { ...order, notification: 'off' }
+
+test('Apple 导出 · 普通待办和定时提醒可主动导出，不接管其他手机，已导出不重复写', () => {
+  assert.ok(canSaveApple({ ...off, apple: 'off', remind_at: null }))
+  assert.ok(canSaveApple({ ...here, apple: 'off' }))
+  assert.equal(canSaveApple({ ...other, apple: 'off' }), false)
+  assert.equal(canSaveApple({ ...off, apple: 'off', done: true }), false)
+  assert.equal(canSaveApple({ ...off, apple: 'off', remind_at: new Date(0).toISOString() }), false)
+  assert.equal(canSaveApple({ ...off, apple: 'other' }), false)
+  assert.equal(canSaveApple({ ...off, apple: 'saved' }), false)
+  assert.equal(canSaveApple(order), false)
+})
+
+test('Apple 日历 · 提前提醒已到期时不新建，原设备仍可补回执', () => {
+  const calendar = {
+    startAt: new Date(Date.now() + 300_000).toISOString(),
+    endAt: new Date(Date.now() + 3_600_000).toISOString(),
+  }
+  const event: Todo = { ...off, apple: 'off', calendar, remind_at: null }
+  assert.ok(canSaveApple(event))
+  const late = { ...event, calendar: { ...calendar, alarmMinutesBefore: 10 } }
+  assert.equal(canSaveApple(late), false)
+  assert.ok(canSaveApple({ ...late, apple: 'here', done: true }))
+})
+
+test('Apple 导出 · 写入前保留已有通知，取消后即使回执丢失也不重复安排', async () => {
+  const { scheduler, driver, pending, permissions, scheduled } = phone()
+  const exporting: Todo = { ...here, apple: 'here' }
+  await scheduler.sync([{ ...here, apple: 'off' }])
+  await scheduler.sync([exporting])
+  assert.equal(pending.size, 1)
+  await scheduler.sync([{ ...here, apple: 'off' }]) // permission denied or write rejected
+  assert.equal(pending.size, 1)
+  await scheduler.cancel(order.run, 'apple') // EventKit has confirmed the local write
+  const restarted = new ReminderScheduler(driver)
+  await restarted.sync([exporting])
+  await restarted.sync([{ ...off, apple: 'saved' }])
+  assert.equal(pending.size, 0)
+  assert.equal(scheduled.length, 1)
+  assert.deepEqual(permissions, [false, false])
+})
+
+test('Apple 导出 · 本机写入成功但取消旧通知失败时，即使回执丢失仍重试取消', async () => {
+  const { scheduler, driver, pending } = phone()
+  await scheduler.sync([here])
+  const cancel = driver.cancel
+  driver.cancel = async () => {
+    throw Error('取消失败')
+  }
+  await assert.rejects(scheduler.cancel(order.run, 'apple'), /取消失败/)
+  assert.equal(pending.size, 1)
+  driver.cancel = cancel
+  await scheduler.sync([{ ...here, apple: 'here' }])
+  assert.equal(pending.size, 0)
+})
+
+test('Apple 导出 · 其他手机或已写入的记录不能开启或接管 Nota 提醒，旧通知一并清理', async () => {
+  const { scheduler, pending, permissions } = phone()
+  const client = {
+    async claimReminder() {
+      assert.fail('不应认领')
+    },
+  }
+  for (const apple of ['here', 'other', 'saved'] as const) {
+    pending.add('nota-reminder-' + order.run)
+    pending.add('nota-reminder-owned-' + order.run)
+    const todo = { ...other, apple }
+    await scheduler.enable([todo], order.run, client, true)
+    await scheduler.sync([todo], order.run, client)
+    assert.equal(pending.size, 0)
+  }
+  assert.deepEqual(permissions, [])
+})
 
 test('手机提醒 · 仅指定手机自动补排，接管要先确认授权，原手机同步后撤销', async () => {
   const first = phone()

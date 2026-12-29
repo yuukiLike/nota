@@ -20,6 +20,12 @@ pnpm eval --suite fixtures/tomato.json
 
 运行 `pnpm exec tsx --test tests/tomato.test.ts tests/reminder-api.test.ts`，在临时数据库验证跨次对话、引用、确认去重和手机搜索。评测不会触发手机通知。
 
+## 日程与普通提醒
+
+[日程回归测试](../tests/evals.test.ts)固定提交时刻，检查「下周三下午三点约张总吃饭，提前一天提醒我」及缺少具体时刻的情况。运行 `pnpm exec tsx --test tests/calendar-agent.test.ts tests/evals.test.ts` 可复查，无需连接手机。
+
+自定义评测文件用 `now` 固定提交时刻，`expect.action` 填 `calendar`，并在 `expect.calendar` 填写 UTC 时间 `startAt`、`endAt` 和可选的正整数 `alarmMinutesBefore`。工具记录和提议中的时间都要匹配。普通提醒仍用 `reminder` 与 `remindAt`，缺少具体时刻应追问时用 `ask-time`。
+
 ## 真实模型对照
 
 先[配置模型](models.md)。网页 Lab 单独开启 `NOTA_LAB_LIVE=1`，命令行使用 `--live`。真实评测会发送提示词、原话和检索样本，可能产生费用。每个样本每轮每组最多调用文本模型 3 次。

@@ -16,7 +16,7 @@ import {
 import { time, request, message } from '@nota/ui'
 import { citationTitle, formatReminderTime, type Run, type State } from '@nota/client'
 import { CompareVoice } from './Devices.tsx'
-import { ReminderTime, reminderHint } from './Reminder.tsx'
+import { CalendarTime, ReminderTime, reminderHint } from './Reminder.tsx'
 
 function status(r: Run) {
   if (r.state === 'failed') return '处理失败'
@@ -46,6 +46,7 @@ export function RunItem({
   const [open, setOpen] = useState(false)
   const pending = r.proposal === 'pending'
   const remindAt = r.result?.proposal?.remindAt
+  const calendar = r.result?.proposal?.calendar
   const loading = ['running', 'queued'].includes(r.state)
   const Icon = loading
     ? LoaderCircle
@@ -82,6 +83,7 @@ export function RunItem({
           {star && r.result && !open && summary !== r.input && (
             <span className="answer-preview">{summary}</span>
           )}
+          {calendar && <CalendarTime event={calendar} />}
           {remindAt && <ReminderTime at={remindAt} />}
         </span>
         <span
@@ -159,18 +161,24 @@ export function RunItem({
           (r.proposal === 'confirmed' && (open || !star) && Date.parse(remindAt) > Date.now())) && (
           <p className="inset sub">{reminderHint}</p>
         )}
+      {calendar && pending && (
+        <p className="inset sub">确认后存入 Nota 待办，可另存到 Apple 日历。不会发送邀请。</p>
+      )}
       {pending && (
         <div className="actions row wrap">
           <button className="primary" disabled={!r.verified} onClick={() => act('confirm')}>
             <Check />
-            {remindAt ? '确认提醒' : '确认创建'}
+            {calendar ? '确认日程' : remindAt ? '确认提醒' : '确认创建'}
           </button>
           <button className="secondary" onClick={() => act('cancel')}>
             放弃
           </button>
           <small className="row">
             <Clock3 />
-            {remindAt ? formatReminderTime(r.expires!) + '（上海时间）' : time(r.expires!)} 前有效
+            {remindAt || calendar
+              ? formatReminderTime(r.expires!) + '（上海时间）'
+              : time(r.expires!)}{' '}
+            前有效
           </small>
         </div>
       )}

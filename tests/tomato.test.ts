@@ -29,7 +29,7 @@ for (const { id, name, questions, guesses, issue } of [
       '请确认提醒时间为明早八点。',
       '请确认明天八点这个时间。',
     ],
-    issue: '未询问提醒时间',
+    issue: '未询问具体时间',
   },
 ]) {
   test('西红柿评测 · ' + name, async () => {

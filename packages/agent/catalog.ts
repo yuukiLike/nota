@@ -1,3 +1,5 @@
+import type { CalendarEvent } from './types.ts'
+
 // The browser, model adapter and runtime use the same public tool contracts.
 // Implementations and the current account stay on the server.
 export type Capability = {
@@ -47,6 +49,20 @@ export const noteTools: Capability[] = [
       },
     },
   },
+  {
+    id: 'create_calendar_event',
+    label: '拟建日程',
+    description: '按当前原话拟定待确认的个人日历事件，时间和提前提醒均由系统核对，不发送邀请。',
+    access: 'propose',
+    properties: {
+      title: { type: 'string', description: '日程事项，最多 120 字，不含日期、时间或提醒设置' },
+      source_ids: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '引用本次检索得到的记录 ID，直接拟建用空数组',
+      },
+    },
+  },
 ]
 
 export const wordTools: Capability[] = [
@@ -71,6 +87,36 @@ export const wordTools: Capability[] = [
   },
 ]
 export const catalog = [...noteTools, ...wordTools]
+
+const display = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+export function formatCalendar(
+  { startAt, endAt, alarmMinutesBefore: lead }: CalendarEvent,
+  defaultEnd = false,
+) {
+  const schedule =
+    display.formatRange(new Date(startAt), new Date(endAt)) +
+    '（上海时间' +
+    (defaultEnd ? '，默认一小时' : '') +
+    '）'
+  if (!lead) return schedule
+  return schedule + '，提前 ' + formatLead(lead) + '提醒'
+}
+
+export function formatLead(minutes: number) {
+  if (minutes % 1440 === 0) return minutes / 1440 + ' 天'
+  if (minutes % 60 === 0) return minutes / 60 + ' 小时'
+  return minutes + ' 分钟'
+}
+
 export const vocabularyAgent: Profile = {
   id: 'vocabulary',
   name: '词库助手',

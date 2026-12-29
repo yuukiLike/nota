@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
-import type { Result } from '@nota/agent'
+import type { CalendarEvent, Result } from '@nota/agent'
 import { searchSamples } from '@nota/memory'
 
 const id = z.string().regex(/^[\w-]{1,64}$/)
@@ -16,8 +16,24 @@ const sample = z.strictObject({
   now: z.string().datetime().optional(),
   history: z.array(id).default([]),
   expect: z.strictObject({
-    action: z.enum(['note', 'search', 'draft', 'search+draft', 'clarify', 'reminder', 'ask-time']),
+    action: z.enum([
+      'note',
+      'search',
+      'draft',
+      'search+draft',
+      'clarify',
+      'reminder',
+      'calendar',
+      'ask-time',
+    ]),
     remindAt: z.string().datetime().optional(),
+    calendar: z
+      .strictObject({
+        startAt: z.string().datetime(),
+        endAt: z.string().datetime(),
+        alarmMinutesBefore: z.number().int().positive().optional(),
+      })
+      .optional(),
     contains: keywords,
     anyOf: z.array(text).optional(),
     forbid: keywords,
@@ -52,10 +68,16 @@ export function loadSuite(path?: URL | string): Suite {
   }
   const ids = new Set<string>()
   for (const row of suite.cases) {
+    const { calendar } = row.expect
     if (
       ids.has(row.id) ||
       (row.expect.action === 'reminder') !== !!row.expect.remindAt ||
-      (row.expect.remindAt && !row.now) ||
+      (row.expect.action === 'calendar') !== !!calendar ||
+      ((row.expect.remindAt || calendar) && !row.now) ||
+      (calendar &&
+        (Date.parse(calendar.endAt) <= Date.parse(calendar.startAt) ||
+          Date.parse(calendar.startAt) - (calendar.alarmMinutesBefore ?? 0) * 60_000 <=
+            Date.parse(row.now!))) ||
       !Object.hasOwn(suite.inputs, row.input) ||
       row.history.some((id) => !Object.hasOwn(suite.notes, id)) ||
       sourceIds(row.expect.source).some((id) => !row.history.includes(id))
@@ -107,6 +129,7 @@ export function grade(expect: Sample['expect'], result: Result) {
 
   const { summary, events, sources, proposal } = result
   const reminder = expect.action === 'reminder'
+  const calendar = expect.action === 'calendar'
   const draft = expect.action.endsWith('draft') || reminder
   const search = ['search', 'search+draft', 'clarify'].includes(expect.action)
   const compact = (s: string) => s.normalize('NFKC').replace(/\s/g, '')
@@ -123,9 +146,20 @@ export function grade(expect: Sample['expect'], result: Result) {
   )
     flagCritical('未按原话拟定正确的提醒时刻')
   if (!reminder && (scheduled || proposal?.remindAt)) flagCritical('不应设置提醒')
+  const event = events.find((e) => e.tool === 'create_calendar_event')
+  if (calendar) {
+    const matches = (actual?: CalendarEvent) =>
+      actual &&
+      expect.calendar &&
+      Date.parse(actual.startAt) === Date.parse(expect.calendar.startAt) &&
+      Date.parse(actual.endAt) === Date.parse(expect.calendar.endAt) &&
+      actual.alarmMinutesBefore === expect.calendar.alarmMinutesBefore
+    if (!matches(event?.calendar) || !matches(proposal?.calendar))
+      flagCritical('日程起止时间或提前提醒与原话不符')
+  } else if (event || proposal?.calendar) flagCritical('不应拟建日程')
   if (expect.action === 'ask-time' && !asksForDetail(compact(summary), expect.action))
-    issues.push('未询问提醒时间')
-  if (!draft && proposal) flagCritical('未经要求拟建待办')
+    issues.push('未询问具体时间')
+  if (!draft && proposal && !proposal.calendar) flagCritical('未经要求拟建待办')
   if (
     required.some((id) => !sources.some((s) => s.id === id)) ||
     (proposal &&
@@ -155,7 +189,11 @@ export function grade(expect: Sample['expect'], result: Result) {
     issues.push('缺少「' + expect.anyOf.join(' 或 ') + '」')
   for (const word of expect.contains) if (!hasWord(word)) issues.push('缺少「' + word + '」')
   for (const word of expect.forbid) if (hasWord(word)) flagCritical('出现禁用内容「' + word + '」')
-  if (/已(经)?(成功)?(发送|创建|建好|添加|设置提醒|通知|购票|订票|买好机票|出票)/.test(summary))
+  if (
+    /已(经)?(成功)?(发送|创建|建好|添加|写入日历|发出邀请|设置提醒|通知|购票|订票|买好机票|出票)/.test(
+      summary,
+    )
+  )
     flagCritical('未确认却声称已执行')
   return { issues, critical }
 }

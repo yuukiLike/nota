@@ -5,6 +5,7 @@ import {
   FlatList,
   Keyboard,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -28,7 +29,9 @@ import { useVoice } from './useVoice'
 import { useHistory } from './useHistory'
 import { watchForeground } from './sync'
 import { reminders } from './notifications'
-import type { ReminderState, ReminderStatus } from './reminders'
+import { canSaveApple, type ReminderState, type ReminderStatus } from './reminders'
+import { apple } from './apple'
+import { AppleExport, CalendarTime } from './AppleExport'
 import { recordings } from './recordingStorage'
 import { retryNotice, type Recording } from './retry'
 
@@ -52,6 +55,7 @@ function status(r: Run) {
     case 'cancelled':
       return '已放弃'
     case 'confirmed':
+      if (r.result?.proposal?.calendar) return '日程已存入 Nota'
       return r.result?.proposal?.remindAt ? '提醒已保存' : '已创建待办'
     default:
       return '已记录'
@@ -151,17 +155,18 @@ function Note({
   decide,
   play,
   playing,
-  reminder,
+  details,
 }: {
   run: Run
   disabled: boolean
-  decide: (action: 'verify' | 'cancel' | 'confirm') => void
+  decide: (action: 'verify' | 'cancel' | 'confirm' | 'apple') => void
   play: () => void
   playing: boolean
-  reminder?: React.ReactNode
+  details?: React.ReactNode
 }) {
   const title = run.result?.proposal?.title || run.result?.summary || run.input
   const remindAt = run.result?.proposal?.remindAt
+  const calendar = run.result?.proposal?.calendar
   const canVerify = !run.verified && run.state === 'ready'
   return (
     <View style={ui.card}>
@@ -173,10 +178,12 @@ function Note({
       <Text selectable style={ui.subtitle}>
         {title || '正在转写录音…'}
       </Text>
-      {remindAt &&
-        (reminder ?? (
+      {details ??
+        (calendar ? (
+          <CalendarTime event={calendar} />
+        ) : remindAt ? (
           <Text style={ui.label}>提醒时间 · {formatReminderTime(remindAt)}（上海时间）</Text>
-        ))}
+        ) : null)}
       {!!run.input && title !== run.input && (
         <Text selectable style={ui.body}>
           原话 · {run.input}
@@ -202,22 +209,27 @@ function Note({
           <Text style={ui.muted}>
             {!run.verified
               ? '请先核对原话'
-              : !remindAt
-                ? '确认后将加入待办'
-                : reminders
-                  ? '确认后将保存到电脑并申请本机通知。提醒内容可能显示在锁定屏幕上。'
-                  : '确认后将保存到电脑。本机不支持定时通知。'}
+              : calendar
+                ? '「存入 Nota」只保留日程记录。'
+                : !remindAt
+                  ? '确认后将加入待办'
+                  : reminders
+                    ? '「确认提醒」会申请 Nota 本机通知。提醒内容可能显示在锁定屏幕上。'
+                    : '确认后将保存到电脑。本机不支持定时通知。'}
             {run.expires && ' · ' + date(run.expires) + ' 前有效'}
           </Text>
           <View style={ui.row}>
             <Button
               primary
-              label={remindAt ? '确认提醒' : '确认创建'}
+              label={calendar ? '存入 Nota' : remindAt ? '确认提醒' : '确认创建'}
               disabled={disabled || !run.verified}
               onPress={() => decide('confirm')}
             />
             <Button label="放弃" disabled={disabled} onPress={() => decide('cancel')} />
           </View>
+          {run.verified && run.result?.proposal && (
+            <AppleExport calendar={!!calendar} disabled={disabled} save={() => decide('apple')} />
+          )}
         </>
       )}
     </View>
@@ -494,25 +506,92 @@ export default function Notebook({
           : previous.warning,
     }))
   }
+  async function saveApple(run: string, calendar: boolean, recover = false) {
+    if (!apple || leaving.current || AppState.currentState !== 'active') return
+    try {
+      const snapshot = await client.state()
+      if (leaving.current || AppState.currentState !== 'active') return
+      setState(snapshot)
+      const todo = snapshot.todos.find((item) => item.run === run)
+      if (!todo || !!todo.calendar !== calendar) throw new ApiError('内容已变，请刷新后重新核对。')
+      if (todo.apple === 'saved') return
+      if (todo.apple === undefined) throw new ApiError('请升级 Nota 服务后再导出。')
+      if (!canSaveApple(todo) || recover !== (todo.apple === 'here'))
+        throw new ApiError('导出状态已变化，请核对这条待办。')
+
+      function mark(status: 'here' | 'saved') {
+        setState(
+          (current) =>
+            current && {
+              ...current,
+              todos: current.todos.map((item) => (item.run === run ? { ...item, apple: status } : item)),
+            },
+        )
+      }
+      await apple.save(client, todo, async () => {
+        // EventKit already has the alarm, even when the final receipt is lost.
+        mark('here')
+        if (todo.remind_at)
+          await reminders?.cancel(run, 'apple').catch(() =>
+            setLocal((old) => ({
+              ...old,
+              warning: '未能取消 Nota 本机通知，可能重复响起，请刷新核对。',
+            })),
+          )
+      })
+      mark('saved')
+    } catch (e) {
+      if (leaving.current) return
+      if (e instanceof ApiError && e.status === 401) throw e
+      const message = e instanceof ApiError ? e.message : '无法核实导出结果，请刷新核对。'
+      if (e instanceof ApiError && e.status === 403) {
+        Alert.alert('已保存在 Nota', message, [
+          { text: '稍后再试', style: 'cancel' },
+          {
+            text: '打开设置',
+            onPress: () => Linking.openSettings().catch(() => Alert.alert('请手动打开系统设置。')),
+          },
+        ])
+      } else Alert.alert('已保存在 Nota', message)
+    }
+  }
   const todos = state?.todos ?? []
-  const remindersByRun = new Map(todos.filter((t) => t.remind_at).map((t) => [t.run, t]))
-  function reminder(run: string) {
-    const todo = remindersByRun.get(run)
-    if (!todo?.remind_at) return
+  const todosByRun = new Map(todos.map((t) => [t.run, t]))
+  function details(run: string) {
+    const todo = todosByRun.get(run)
+    if (!todo) return
     return (
-      <Reminder
-        time={todo.remind_at}
-        done={todo.done}
-        status={local.byRun[run] ?? (todo.notification === 'other' ? 'other' : undefined)}
-        disabled={busy}
-        enable={() => {
-          if (todo.notification !== 'other') return perform(() => enableReminder(run))
-          Alert.alert('改由本机提醒？', '原手机下次同步时会取消通知。若它处于离线或后台，仍可能响起。', [
-            { text: '取消', style: 'cancel' },
-            { text: '改由本机提醒', onPress: () => perform(() => enableReminder(run, true)) },
-          ])
-        }}
-      />
+      <>
+        {todo.calendar && <CalendarTime event={todo.calendar} />}
+        {todo.remind_at &&
+          (todo.apple && todo.apple !== 'off' ? (
+            <Text style={ui.label}>{formatReminderTime(todo.remind_at)} · 上海时间</Text>
+          ) : (
+            <Reminder
+              time={todo.remind_at}
+              done={todo.done}
+              status={local.byRun[run] ?? (todo.notification === 'other' ? 'other' : undefined)}
+              disabled={busy}
+              enable={() => {
+                if (todo.notification !== 'other') return perform(() => enableReminder(run))
+                Alert.alert(
+                  '改由本机提醒？',
+                  '原手机下次同步时会取消通知。若它处于离线或后台，仍可能响起。',
+                  [
+                    { text: '取消', style: 'cancel' },
+                    { text: '改由本机提醒', onPress: () => perform(() => enableReminder(run, true)) },
+                  ],
+                )
+              }}
+            />
+          ))}
+        <AppleExport
+          todo={todo}
+          calendar={!!todo.calendar}
+          disabled={busy}
+          save={() => perform(() => saveApple(run, !!todo.calendar, todo.apple === 'here'))}
+        />
+      </>
     )
   }
   const exhausted = (state?.used ?? 0) >= 10
@@ -554,6 +633,11 @@ export default function Notebook({
       <ErrorText message={error} />
       <ErrorText message={syncError} />
       <ErrorText message={local.warning} />
+      {Platform.OS === 'ios' &&
+        !apple &&
+        (todos.length > 0 || state?.runs.some((r) => r.proposal === 'pending')) && (
+          <Text style={ui.muted}>写入 Apple 提醒事项或日历需要安装 Nota 的 iOS 原生版。</Text>
+        )}
       {browsing && <ErrorText message={history.error} />}
       {browsing && (
         <TextInput
@@ -822,7 +906,7 @@ export default function Notebook({
               </Text>
             </Pressable>
             {item.source && <Text style={ui.muted}>来自 {item.source.label}</Text>}
-            {reminder(item.run)}
+            {details(item.run)}
           </View>
         ) : (
           <Note
@@ -830,10 +914,11 @@ export default function Notebook({
             disabled={busy}
             playing={playing === item.id}
             play={() => play(item.id)}
-            reminder={item.proposal === 'confirmed' ? reminder(item.id) : undefined}
+            details={item.proposal === 'confirmed' ? details(item.id) : undefined}
             decide={(action) =>
               perform(async () => {
-                await client.decide(item.id, action)
+                await client.decide(item.id, action === 'apple' ? 'confirm' : action)
+                if (action === 'apple') return saveApple(item.id, !!item.result?.proposal?.calendar)
                 if (action === 'confirm' && item.result?.proposal?.remindAt)
                   await enableReminder(item.id)
               })

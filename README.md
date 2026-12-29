@@ -1,56 +1,36 @@
-# Nota
-
-把语音和文字整理成摘要、待办和提醒。用户可以查询自己的对话、回听录音、核对引用，并在 iPhone 上接收定时通知。
+# Nota · 语音便签
 
 ## 本地运行
 
-使用 [Node.js 24.22.3](.node-version)、[pnpm 11.14.0](package.json) 和普通系统账号。安装时按锁文件还原所有依赖。
+[Node.js 24](.node-version) · [pnpm 11](package.json)
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开[本机网页版](http://127.0.0.1:3000)。默认使用离线规则和免密演示账号，仅供样本体验。处理私人对话前，运行 `pnpm setup:local` 创建[独立账号](docs/security.md)。按[模型配置](docs/models.md)启用 `NOTA_LIVE=1` 后重启即可接入真实模型。
-
-**Free 额度** 每个账号每天 10 次，所有设备共享，上海时间零点重置。原录音重试只计一次，处理最终失败返还额度。运行 `pnpm proof` 验证[并发、重传和进程重启](docs/quota.md)。
-
-**多设备** 在「设备与声纹」分别配对、命名[硬件](docs/atoms.md)和[手机](docs/mobile.md)。在「对话记录」按来源查看仓库、货车等设备的记录。解绑保留历史，每条提醒可指定一部 iPhone。
+[网页](http://127.0.0.1:3000)默认离线。运行 `pnpm setup:local` 后按 [.env.example](.env.example) 在 `.env.local` [配置模型](docs/models.md)，设 `NOTA_LIVE=1` 后重启。**勿提交密钥。**
 
 ## 架构与取舍
 
-网页、手机和硬件桥接通过 Fastify 提交任务。[Vercel AI SDK](packages/agent/run.ts) 驱动工具调用，服务端校验权限、原话与时间。待办和提醒经本人确认后保存，iOS 在本机安排通知。PostgreSQL 用事务管理队列和额度，提交后通知各服务实例，网页通过 SSE、手机通过前台长轮询获取变更。
+在网页配对 [App](docs/mobile.md) 和 [ATOM](docs/atoms.md)。硬件按键触发 Mac 录音，简化固件但依赖电脑。
 
-## 项目结构
+![三端提交、Agent 处理和结果同步](docs/architecture.svg)
 
-```text
-apps/
-├── web/       客户网页
-├── mobile/    手机应用
-├── api/       接口、额度与后台任务
-├── bridge/    硬件桥接
-├── studio/    Agent 工作台
-└── lab/       评测平台
-packages/
-├── agent/
-│   ├── run.ts      AI SDK 执行入口
-│   ├── tools/      查询历史、创建待办、设置提醒
-│   ├── providers/  模型适配与离线规则
-│   └── reminders/  提醒时间解析与校验
-├── memory/    对话检索
-├── speech/    音频、转写与声纹
-├── database/  数据表、连接与事务
-├── client/    设备客户端 SDK
-├── ui/        共享组件
-├── evals/     评测引擎
-└── suno/      Suno 独立接入
-firmware/      设备固件
-prompts/       模型指令
-fixtures/      测试样本
-tests/         回归测试
-scripts/       安装与检查
-docs/          使用说明
-plan/          模块规划
-```
+[Agent](packages/agent/run.ts) 自选工具查原话，待办、提醒和日程经确认才保存。Free 账号三端共享每日 10 次，事务防止超扣。用 [`pnpm proof`](docs/quota.md) 验证。
 
-[手机接入](docs/mobile.md) · [硬件接入](docs/atoms.md) · [工作台](docs/studio.md) · [模型评测](docs/evaluation.md)
+## 网页截图
+
+**转写后校对**
+
+![回听录音并校正试单名称与数量](docs/screenshots/voice.png)
+
+**[工作台](docs/studio.md)试运行**
+
+![检索原话及拟建待办的调用顺序](docs/screenshots/tools.png)
+
+| 设备配对 | 历史检索 | 引用与确认 |
+| --- | --- | --- |
+| ![网页连接手机与 ATOM](docs/screenshots/devices.png) | ![按关键词筛选星标对话](docs/screenshots/history.png) | ![核对引用后确认待办](docs/screenshots/confirm.png) |
+
+[Apple 接入](docs/apple.md) · [评测](docs/evaluation.md) · [项目指南](docs/project.md)

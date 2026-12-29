@@ -131,7 +131,15 @@ test('工作台 · 配置按账号隔离，试运行无副作用，队列冻结�
   ).data
   assert.deepEqual(
     new Set(workflows.notes.nodes),
-    new Set(['__start__', 'model', 'search_notes', 'create_todo', 'set_reminder', '__end__']),
+    new Set([
+      '__start__',
+      'model',
+      'search_notes',
+      'create_todo',
+      'set_reminder',
+      'create_calendar_event',
+      '__end__',
+    ]),
   )
   assert.deepEqual(
     new Set(workflows.vocabulary.nodes),
@@ -147,15 +155,18 @@ test('工作台 · 配置按账号隔离，试运行无副作用，队列冻结�
   const fromModel = workflows.notes.edges.filter((e) => e.source === 'model')
   assert.deepEqual(fromModel.map((e) => e.target).sort(), [
     '__end__',
+    'create_calendar_event',
     'create_todo',
     'search_notes',
     'set_reminder',
   ])
   assert.ok(fromModel.every((e) => e.conditional))
-  assert.deepEqual(
-    workflows.notes.edges.filter((e) => e.source === 'set_reminder'),
-    [{ source: 'set_reminder', target: '__end__', conditional: false }],
-  )
+  for (const source of ['create_todo', 'set_reminder', 'create_calendar_event']) {
+    assert.deepEqual(
+      workflows.notes.edges.filter((e) => e.source === source),
+      [{ source, target: '__end__', conditional: false }],
+    )
+  }
   assert.deepEqual(
     workflows.notes.edges.find((e) => e.source === 'search_notes'),
     {
@@ -194,6 +205,17 @@ test('工作台 · 配置按账号隔离，试运行无副作用，队列冻结�
   assert.equal(reminder.data.events[0].remindAt, reminder.data.proposal.remindAt)
   const previous = { ...meeting.agent, tools: ['search_notes', 'create_todo'] }
   assert.equal((await send('studio/test', { ...meeting, agent: previous })).status, 422)
+  const appointment = { ...meeting, input: '下周三下午三点约张总吃饭，提前一天提醒我。' }
+  const event = await send('studio/test', appointment)
+  assert.equal(event.status, 200)
+  assert.deepEqual(event.data.path, ['model', 'create_calendar_event'])
+  assert.deepEqual(event.data.events, [{ tool: 'create_calendar_event', ...event.data.proposal }])
+  assert.equal(event.data.proposal.calendar.alarmMinutesBefore, 1440)
+  assert.equal(event.data.proposal.remindAt, undefined)
+  assert.match(event.data.summary, /15:00.*16:00.*默认一小时.*提前 1 天提醒/)
+  const oldPermissions = { ...previous, tools: [...previous.tools, 'set_reminder'] }
+  assert.equal((await send('studio/test', { ...appointment, agent: oldPermissions })).status, 422)
+  assert.equal((await send('studio/test', { ...meeting, agent: oldPermissions })).status, 200)
   assert.deepEqual((await send('state')).data.todos, [])
   assert.equal(
     (await send('studio/test', { ...sample, agent: { ...sample.agent, rounds: 1 } })).status,

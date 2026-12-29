@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Headphones, Send, FileAudio2, Mic, Square, X, LoaderCircle, Smartphone } from 'lucide-react'
 import { Failure, message, request, Modal } from '@nota/ui'
 import { Proofread } from '@nota/ui/proofread'
@@ -7,9 +7,11 @@ import { normalize } from '@nota/ui/audio'
 
 type Clip = { wav: string; recordingId?: string }
 type Retry = { body: string; key: string; processing?: string }
+const talkKey = navigator.platform.startsWith('Mac') ? '右 ⌥ Option' : '右 Alt'
 
 type Props = {
   openDevices: () => void
+  shortcuts: boolean
   owner: string
   asr: boolean
   localAsr: boolean
@@ -21,6 +23,7 @@ type Props = {
 }
 export default function Composer({
   openDevices,
+  shortcuts,
   owner,
   asr,
   localAsr,
@@ -33,7 +36,16 @@ export default function Composer({
   const file = useRef<HTMLInputElement>(null)
   const [examples, setExamples] = useState(false)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [working, setWorking] = useState(false)
+  const [transcribing, setTranscribing] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [nextRecording, setNextRecording] = useState<Blob>()
+  const busy = working || transcribing || sending
+  // A recording can finish after the user has typed or selected a different draft.
+  const latestDraft = useRef(draft)
+  useLayoutEffect(() => {
+    latestDraft.current = draft
+  }, [draft])
   const [original, setOriginal] = useState<{ text: string; receipt: string }>()
   const [clip, setClip] = useState<Clip>()
   const wav = clip?.wav
@@ -85,19 +97,42 @@ export default function Composer({
     setError('')
   }
   async function load(blob: Blob) {
-    setBusy(true)
+    setWorking(true)
     setError('')
     try {
-      replaceClip(await normalize(blob))
+      const audio = await normalize(blob)
+      replaceClip(audio)
+      return audio
     } catch (e) {
       setError(e instanceof DOMException ? '无法读取音频，请尝试其他格式' : message(e))
     } finally {
-      setBusy(false)
+      setWorking(false)
     }
   }
-  const { record, elapsed, recording, pending } = useRecorder(load, setError)
+  const empty = !wav && !retry && !draft.trim()
+  // A submit owns its original draft until acknowledged. The next key press
+  // must work throughout that interval, including across the response itself.
+  const holdToTalk = shortcuts && !examples && !nextRecording && (sending || (!busy && empty))
+  async function prepareRecording(blob: Blob) {
+    const audio = await load(blob)
+    if (audio && localAsr) await preview(audio)
+  }
+  const { record, elapsed, recording, pending, held } = useRecorder(
+    (blob) => {
+      if (sending) setNextRecording(blob)
+      else void prepareRecording(blob)
+    },
+    setError,
+    holdToTalk,
+  )
+  const prepareNext = useEffectEvent(prepareRecording)
+  useEffect(() => {
+    if (!nextRecording || busy || !empty) return
+    setNextRecording(undefined)
+    void prepareNext(nextRecording)
+  }, [nextRecording, busy, empty])
   async function example(name: string) {
-    setBusy(true)
+    setWorking(true)
     setError('')
     try {
       const sample = await request<{ text: string; wav: string }>('examples/' + name, undefined, {
@@ -111,26 +146,26 @@ export default function Composer({
       setError(message(e))
       setExamples(false)
     } finally {
-      setBusy(false)
+      setWorking(false)
     }
   }
-  async function preview() {
-    if (!localAsr || !wav || draft.trim() || busy || modeChanged) return
+  async function preview(audio: string) {
+    if (!active.current || !localAsr || latestDraft.current.trim() || busy || modeChanged) return
     setError('')
-    setBusy(true)
+    setTranscribing(true)
     try {
       const result = await request<{ text: string; receipt: string }>(
         'nota/preview',
-        { wav },
+        { wav: audio },
         { headers: { 'X-Nota-Account': encodeURIComponent(owner) } },
       )
-      if (!active.current) return
+      if (!active.current || latestDraft.current.trim()) return
       setOriginal(result)
       setDraft(result.text)
     } catch (e) {
       setError(message(e))
     } finally {
-      setBusy(false)
+      setTranscribing(false)
     }
   }
   // The server can acknowledge a replay even with no daily slots left.
@@ -140,7 +175,7 @@ export default function Composer({
     const payload = { text: draft.trim(), ...clip }
     const body = JSON.stringify(payload)
     const key = retry?.body === body ? retry.key : crypto.randomUUID()
-    setBusy(true)
+    setSending(true)
     setError('')
     try {
       storeRetry({ body, key, processing })
@@ -173,8 +208,35 @@ export default function Composer({
       if (active.current && retry && e instanceof Failure && e.status === 409) storeRetry(retry)
       setError(message(e))
     } finally {
-      setBusy(false)
+      setSending(false)
     }
+  }
+  function placeholder() {
+    if (transcribing) return '正在本机转写…'
+    if (pending) return '正在打开麦克风，请等录音计时开始再说话…'
+    if (recording) return held ? '正在录音，松开按键结束。' : '正在录音，说完点「停止」'
+    if (sending)
+      return nextRecording ? '下一段已录好，正在等上一段提交完成…' : '正在提交，可以按住快捷键录下一段。'
+    if (!wav) return localAsr ? '点「录音」说话，停止后自动转成文字。' : '记下一个想法，或问问之前的事…'
+    if (!asr) return '离线模式请填入录音的原话'
+    return localAsr ? '可先试转写，或直接提交录音' : '可输入原话，留空则发送给转写服务'
+  }
+  function recordingStatus() {
+    if (transcribing) return '正在本机转写，不扣次数。'
+    if (original && draft.trim()) return '已在本机转写，请核对人名和数字。'
+    if (draft.trim() || !asr) return '将使用上方填写的原话。'
+    return localAsr ? '录音将在本机转写。' : '提交后将发送给已配置的转写服务。'
+  }
+  function shortcutHint() {
+    if (pending) return '正在打开麦克风…'
+    if (recording) return held ? '松开结束' : '最长 10 秒'
+    if (holdToTalk)
+      return (
+        <>
+          按住 <kbd>{talkKey}</kbd> 说话
+        </>
+      )
+    return draft.length > 1750 ? draft.length + ' / 2000' : '⌘ ↵'
   }
   return (
     <section aria-label="新建便签">
@@ -182,18 +244,10 @@ export default function Composer({
         <textarea
           id="draft"
           aria-label="便签内容"
-          placeholder={
-            wav
-              ? asr
-                ? localAsr
-                  ? '可输入原话，留空则在本机转写'
-                  : '可输入原话，留空则发送给转写服务'
-                : '离线模式请填入录音的原话'
-              : '记下一个想法，或问问之前的事…'
-          }
+          placeholder={placeholder()}
           maxLength={2000}
           disabled={busy}
-          value={draft}
+          value={sending ? '' : draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) submit()
@@ -205,7 +259,7 @@ export default function Composer({
             {corrected && <small>提交后会在本机分析本次名称修正。</small>}
           </div>
         )}
-        {wav && (
+        {wav && !sending && (
           <div className="attachment">
             <div className="row">
               <audio src={'data:audio/wav;base64,' + wav} controls />
@@ -218,22 +272,21 @@ export default function Composer({
                 <X />
               </button>
             </div>
-            <small>
-              {asr && !draft.trim()
-                ? localAsr
-                  ? '录音将在本机转写。'
-                  : '提交后将发送给已配置的转写服务。'
-                : '将使用上方填写的原话。'}
-              提交后录音随便签保存。
+            <small role="status">
+              {recordingStatus()}
+              {processing === 'live/local'
+                ? '提交后，文字会发给模型服务，录音随便签保存在本机。'
+                : '提交后录音随便签保存。'}
             </small>
-            {localAsr && (
+            {localAsr && !transcribing && !draft.trim() && (
               <div className="row wrap">
-                {!draft.trim() && (
-                  <button className="soft good" disabled={busy || modeChanged} onClick={preview}>
-                    试转写 · 不扣次
-                  </button>
-                )}
-                <small>提交前请核对人名、数字和否定词。</small>
+                <button
+                  className="soft good"
+                  disabled={busy || modeChanged}
+                  onClick={() => preview(wav)}
+                >
+                  试转写 · 不扣次
+                </button>
               </div>
             )}
           </div>
@@ -242,12 +295,14 @@ export default function Composer({
           <div className="row">
             <button
               className={recording ? 'record on' : 'record'}
-              disabled={busy || pending || !!wav}
+              disabled={pending || (!recording && (busy || !!wav || !!nextRecording))}
               onClick={() => {
                 setError('')
                 void record()
               }}
-              title="最多录制 10 秒"
+              title={
+                holdToTalk && !recording ? `按住${talkKey} 说话，松开结束，最长 10 秒` : '最多录制 10 秒'
+              }
             >
               {recording ? (
                 <>
@@ -265,7 +320,7 @@ export default function Composer({
               className="icon"
               aria-label="导入录音"
               title="导入录音 · 最长 10 秒"
-              disabled={busy || recording || pending}
+              disabled={busy || recording || pending || !!nextRecording}
               onClick={() => file.current?.click()}
             >
               <FileAudio2 />
@@ -273,7 +328,7 @@ export default function Composer({
             <button
               className="soft sample"
               onClick={() => setExamples(true)}
-              disabled={busy || recording || pending}
+              disabled={busy || recording || pending || !!nextRecording}
             >
               录音样本
             </button>
@@ -290,14 +345,30 @@ export default function Composer({
             />
           </div>
           <div className="row">
-            <small className="desktop">{draft.length > 1750 ? draft.length + ' / 2000' : '⌘ ↵'}</small>
+            <small className="desktop" role="status">
+              {shortcutHint()}
+            </small>
             <button className="primary send" disabled={cannotSend} onClick={submit}>
               {busy ? <LoaderCircle className="spin" /> : <Send />}
-              {wav && !draft.trim() && asr ? '转写' : '提交'}
+              {sending ? '提交中' : wav && !draft.trim() && asr && !transcribing ? '转写并提交' : '提交'}
             </button>
           </div>
         </div>
       </div>
+      {nextRecording && !sending && !empty && (
+        <div className="error row spread wrap" role="alert">
+          下一段录音已暂存。请重试上面的提交，或放弃上一段草稿后继续。
+          <button
+            className="soft"
+            onClick={() => {
+              replaceClip()
+              setDraft('')
+            }}
+          >
+            放弃上一段草稿，保留新录音
+          </button>
+        </div>
+      )}
       {examples && (
         <Modal title="试用录音样本" close={() => setExamples(false)}>
           <div className="stack">

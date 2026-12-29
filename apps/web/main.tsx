@@ -7,11 +7,10 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  CheckCircle2,
-  Circle,
   FileText,
   ListTodo,
   Bell,
+  CalendarDays,
   MessageCircleQuestion,
   SquareCheckBig,
   UserRound,
@@ -19,10 +18,11 @@ import {
   CornerDownLeft,
   LogOut,
 } from 'lucide-react'
-import { Brand, Modal, Failure, request, message, time } from '@nota/ui'
+import { Brand, Modal, Failure, request, message } from '@nota/ui'
 import type { State } from '@nota/client'
 import { Conversations, RunItem } from './Conversations.tsx'
-import { ReminderTime, reminderHint } from './Reminder.tsx'
+import { reminderHint } from './Reminder.tsx'
+import { TodoItem } from './TodoItem.tsx'
 import Devices, { type Voice } from './Devices.tsx'
 import Composer from './Composer.tsx'
 import '@nota/ui/style.css'
@@ -49,6 +49,7 @@ const examples = [
   { icon: MessageCircleQuestion, label: '查询历史', text: '北辰试单最后几套？别建待办。' },
   { icon: ListTodo, label: '创建待办', text: '明天要去吉林卖西红柿，需要买机票。' },
   { icon: Bell, label: '设置提醒', text: '提醒我明天晚上10点和合伙人开会。' },
+  { icon: CalendarDays, label: '创建日程', text: '下周三下午三点约张总吃饭，提前一天提醒我。' },
 ]
 function App() {
   const [hash, setHash] = useState(location.hash)
@@ -315,6 +316,7 @@ function App() {
           <Composer
             key={data.owner}
             openDevices={() => setDevices(true)}
+            shortcuts={writing && !devices && !profile}
             asr={config.asr}
             localAsr={config.localAsr}
             processing={config.processing}
@@ -368,8 +370,14 @@ function App() {
         </div>
         {tasks && (
           <section className="paper todos">
-            {data.todos.some((t) => !t.done && t.remind_at && Date.parse(t.remind_at) > Date.now()) && (
-              <p className="sub reminder-hint">{reminderHint}</p>
+            {data.todos.some(
+              (t) => !t.done && t.apple === 'off' && t.remind_at && Date.parse(t.remind_at) > Date.now(),
+            ) && (
+              <p className="sub reminder-hint">
+                {data.mac
+                  ? '可选择存入 Apple 提醒事项，或在 iPhone 的 Nota 中开启本机通知。'
+                  : reminderHint}
+              </p>
             )}
             {!data.todos.length ? (
               <div className="empty stack">
@@ -389,28 +397,7 @@ function App() {
             ) : (
               [...data.todos]
                 .sort((a, b) => Number(a.done) - Number(b.done))
-                .map((t) => (
-                  <button
-                    key={t.id}
-                    className={'todo ' + (t.done ? 'complete' : '')}
-                    role="checkbox"
-                    aria-checked={t.done}
-                    onClick={() => update('nota/todos/' + t.id, { done: !t.done }, 'PATCH')}
-                  >
-                    {t.done ? <CheckCircle2 /> : <Circle />}
-                    <span className="todo-text">
-                      <span>{t.title}</span>
-                      {t.remind_at && <ReminderTime at={t.remind_at} />}
-                      {!t.done && t.remind_at && Date.parse(t.remind_at) > Date.now() && (
-                        <small>
-                          {t.notification === 'other' ? '已指定手机提醒' : '尚未指定提醒手机'}
-                        </small>
-                      )}
-                      {t.source && <small>来自 {t.source.label}</small>}
-                    </span>
-                    {!t.remind_at && <small>{time(t.created)}</small>}
-                  </button>
-                ))
+                .map((t) => <TodoItem key={t.id} todo={t} mac={data.mac} update={update} />)
             )}
           </section>
         )}

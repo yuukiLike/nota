@@ -8,8 +8,20 @@ import serve from '@fastify/static'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
+import type { Todo } from '@nota/client'
 import type { Pool } from '@nota/database'
-import { admit, claimReminder, decide, digest, getRun, historyPage, HttpError, state } from './ledger.ts'
+import {
+  admit,
+  claimReminder,
+  confirmedTodo,
+  decide,
+  digest,
+  getRun,
+  historyPage,
+  HttpError,
+  state,
+  writeApple,
+} from './ledger.ts'
 import { checkOwner, credentials, registerDevices, throttle } from './devices.ts'
 import { registerEvents } from './events.ts'
 import { registerVoice } from './voice.ts'
@@ -84,6 +96,10 @@ const submit = z
   .strict()
   .refine(({ recordingId, wav }) => !recordingId || !!wav)
 const empty = z.object({}).strict()
+const appleAction = z.union([
+  z.object({ action: z.literal('reserve') }).strict(),
+  z.object({ action: z.enum(['complete', 'release']), attempt: z.string().uuid() }).strict(),
+])
 const cookieName = 'nota_sid'
 export function createAPI(
   pool: Pool,
@@ -95,6 +111,7 @@ export function createAPI(
     bridgeOrigin?: string
     voice?: VoiceEngine
     publicUrl?: string
+    mac?: { owner: string; id: string; save: (todo: Todo) => Promise<void> }
   } = {},
 ) {
   const demo = users === demoUsers
@@ -106,6 +123,19 @@ export function createAPI(
   if (proxyOrigin && (usesDemoNames(users) || web)) throw Error('远程入口需使用独立账号，不能开放网页')
   const app = fastify({ bodyLimit: 450000 })
   const loginLimit = throttle(20)
+  const localMac = (req: FastifyRequest, owner: string) => {
+    if (
+      proxyOrigin ||
+      options.mac?.owner !== owner ||
+      req.headers.authorization !== undefined ||
+      !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip) ||
+      req.headers.forwarded !== undefined ||
+      req.headers['x-forwarded-for'] !== undefined ||
+      (req.headers['sec-fetch-site'] !== undefined && req.headers['sec-fetch-site'] !== 'same-origin')
+    )
+      return
+    return options.mac
+  }
   const keys = credentials(users)
   const previewReceipt = (owner: string, audio: Buffer, original: string) =>
     keys.hash('preview', JSON.stringify([owner, digest(audio), original]))
@@ -198,6 +228,19 @@ export function createAPI(
   }
   app.post('/api/nota/history/search', async (req) => searchHistory(req, await auth(req)))
   if (!proxyOrigin) {
+    const macLimit = throttle(10)
+    app.post('/api/mac/todos/:id', async (req) => {
+      const owner = await browser(req)
+      const mac = localMac(req, owner)
+      if (!mac || req.headers.origin !== 'http://' + req.headers.host)
+        throw new HttpError(403, '请从已连接此账号的本机 Mac 网页操作')
+      empty.parse(req.body)
+      const { id } = params.parse(req.params)
+      macLimit()
+      const todo = await confirmedTodo(pool, owner, mac.id, id)
+      await mac.save(todo)
+      return { ok: true }
+    })
     registerStudio(app, pool, browser, engine.system)
     registerVocabulary(app, pool, browser, previewReceipt)
     app.post('/api/history/search', async (req) => searchHistory(req, await browser(req)))
@@ -271,7 +314,7 @@ export function createAPI(
   })
   app.get('/api/state', async (req) => {
     const { owner, id } = await identify(req)
-    return state(pool, owner, id)
+    return state(pool, owner, id, localMac(req, owner)?.id)
   })
   const previewLimit = throttle(15)
   let previewing = false
@@ -360,6 +403,10 @@ export function createAPI(
       .strict()
       .parse(req.body)
     return claimReminder(pool, user, params.parse(req.params).id, takeover)
+  })
+  app.post('/api/nota/todos/:id/apple', async (req) => {
+    const user = await identify(req)
+    return writeApple(pool, user, params.parse(req.params).id, appleAction.parse(req.body))
   })
   app.patch('/api/nota/todos/:id', async (req) => {
     const owner = await auth(req)

@@ -3,7 +3,7 @@ import { ChevronDown, Clock3, Play, Route, Search } from 'lucide-react'
 import { Modal, message, request, time } from '@nota/ui'
 import { formatReminderTime, type Run } from '@nota/client'
 import type { Result } from '@nota/agent/types'
-import { catalog, type Profile, type Trace } from '@nota/agent/catalog'
+import { catalog, formatCalendar, type Profile, type Trace } from '@nota/agent/catalog'
 import { Tile } from './Tile.tsx'
 import { ToolInfo } from './Inspector.tsx'
 
@@ -93,6 +93,7 @@ function noteTrace(name: string, input: string, result: Result): Trace {
           : [
               e.title,
               e.tool === 'set_reminder' && formatReminderTime(e.remindAt) + '（上海时间）',
+              e.tool === 'create_calendar_event' && formatCalendar(e.calendar),
               e.sourceIds.length ? '引用 ' + e.sourceIds.join('、') : '直接提议',
             ]
               .filter(Boolean)
@@ -187,6 +188,7 @@ export function Trial({
         ['只查询', '北辰试单最后定了多少套？', '北辰试单先做 30 套，改成 17 套。'],
         ['直接拟建', '明天要去吉林卖西红柿，需要买机票。', ''],
         ['会议提醒', '提醒我明天晚上10点和合伙人开会。', ''],
+        ['个人日程', '下周三下午三点约张总吃饭，提前一天提醒我。', ''],
       ]
   const [input, setInput] = useState(samples[0][1])
   const [history, setHistory] = useState(samples[0][2])

@@ -5,10 +5,12 @@
 ## 配置与试运行
 
 - 选择助手，编辑名称、指令、调用上限和工具权限。指令仅对真实文本模型生效，每单最多三轮模型调用。保存后应用于该账号的新任务，排队中的任务沿用提交时的配置。
-- 「试运行」使用当前草稿、模拟历史和本地规则。它不访问私人历史、不调用云端、不创建待办，也不计入额度。
+- 「试运行」使用当前草稿、模拟历史和本地规则。它不访问私人历史、不调用云端、不写入待办或日历，也不计入额度。
 - 「全部分支」显示[可用路径](../packages/agent/flows.ts)。「本次路径」回放最近一次试运行，不会重新执行工具。修改配置后需重新试运行。
 
-[便签助手](../packages/agent/run.ts)使用 Vercel AI SDK 调用[查询历史](../packages/agent/tools/search-notes.ts)、[创建待办](../packages/agent/tools/create-todo.ts)和[设置提醒](../packages/agent/tools/set-reminder.ts)。后两项只提出建议，由[确认接口](../apps/api/ledger.ts)写入。已保存的旧助手沿用原权限，需要提醒时在工作台单独开启。
+[便签助手](../packages/agent/run.ts)使用 Vercel AI SDK 调用[检索原话](../packages/agent/tools/search-notes.ts)、[拟建待办](../packages/agent/tools/create-todo.ts)、[设置提醒](../packages/agent/tools/set-reminder.ts)和[拟建日程](../packages/agent/tools/create-calendar-event.ts)。待办、提醒和日程都需要[本人确认](../apps/api/ledger.ts)。已保存的助手沿用原权限，缺少的工具需在工作台单独开启。
+
+选择「试运行」里的「个人日程」，输入「下周三下午三点约张总吃饭，提前一天提醒我」。结果应显示上海时间 15:00 至 16:00，默认一小时，提前一天提醒。删掉「三点」再运行，助手会追问具体时刻。试运行不会发送邀请或通知。
 
 ## 转写纠错
 

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { time } from '@nota/ui'
 import { formatReminderTime } from '@nota/client'
+import { formatCalendar } from '@nota/agent/catalog'
 import type { Attempt, Report, Row, Sample, Suite } from '@nota/evals'
 
 const reminderTime = (iso: string) => formatReminderTime(iso) + ' 上海时间'
@@ -22,7 +23,8 @@ const actions = {
   'search+draft': '查后拟建',
   clarify: '依据不足或冲突时追问',
   reminder: '拟定提醒',
-  'ask-time': '追问提醒时间',
+  calendar: '拟建日程',
+  'ask-time': '追问具体时间',
 }
 const pass = (t: Attempt) => !t.error && !t.issues.length
 function change(row: Row) {
@@ -136,7 +138,9 @@ function AttemptView({ attempt, label }: { attempt: Attempt; label: string }) {
             ? '检索「' + e.query + '」 · ' + (e.ids.join('、') || '无命中')
             : e.tool === 'set_reminder'
               ? '拟定提醒 · ' + reminderTime(e.remindAt)
-              : '拟建待办 · ' + (e.sourceIds.join('、') || '直接请求')}
+              : e.tool === 'create_calendar_event'
+                ? '拟建日程 · ' + formatCalendar(e.calendar)
+                : '拟建待办 · ' + (e.sourceIds.join('、') || '直接请求')}
         </div>
       ))}
       {result?.sources.map((n) => (
@@ -189,6 +193,7 @@ function Detail({ sample, row, suite }: { sample: Sample; row?: Row; suite: Suit
           expected.source && '引用 ' + [expected.source].flat().join('、'),
           expected.quantity,
           expected.remindAt && reminderTime(expected.remindAt),
+          expected.calendar && formatCalendar(expected.calendar),
           ...expected.contains,
           expected.anyOf?.join(' 或 '),
           ...expected.forbid.map((w) => '不得出现“' + w + '”'),

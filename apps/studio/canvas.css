@@ -219,6 +219,9 @@
 .st-node.data b {
   font-size: 15px;
 }
+.st-node.data small {
+  font-size: 12px;
+}
 .st-node.data .st-tile {
   width: 33px;
   height: 33px;
@@ -301,8 +304,8 @@
     0 5px 18px #19358612;
 }
 .st-node.process {
-  padding: 0 14px;
-  gap: 10px;
+  padding: 0 10px;
+  gap: 8px;
 }
 .st-node-caption b {
   font-size: 15px;
@@ -615,9 +618,15 @@
   width: 12px;
 }
 .st-canvas.compact .process {
-  padding-inline: 9px;
-  gap: 7px;
+  flex-direction: column;
+  justify-content: center;
+  padding-inline: 4px;
+  gap: 4px;
   border-radius: 11px;
+}
+.st-canvas.compact .st-node-caption {
+  max-width: 100%;
+  flex: none;
 }
 .st-canvas.compact .process .st-tile {
   width: 26px;

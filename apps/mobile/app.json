@@ -5,9 +5,19 @@
     "version": "0.1.0",
     "platforms": ["ios", "android"],
     "userInterfaceStyle": "light",
-    "ios": { "supportsTablet": true },
+    "ios": { "supportsTablet": true, "bundleIdentifier": "dev.nota.mobile" },
+    "android": {
+      "blockedPermissions": ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"]
+    },
     "plugins": [
       "expo-secure-store",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "将你确认的日程写入系统默认日历，并核对保存结果。",
+          "remindersPermission": "将你确认的待办和定时提醒写入系统默认清单，并核对保存结果。"
+        }
+      ],
       [
         "expo-audio",
         {

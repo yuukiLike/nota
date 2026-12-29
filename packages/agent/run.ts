@@ -53,6 +53,10 @@ export async function runAgent(
   if (last) {
     const draft = last.output
     if ('question' in draft) return { ...base, summary: draft.question }
+    if ('schedule' in draft) {
+      const { schedule, ...proposal } = draft
+      return { ...base, summary: '待确认 · ' + proposal.title + ' · ' + schedule, proposal }
+    }
     return { ...base, summary: '待确认 · ' + draft.title, proposal: draft }
   }
   const summary = finalStep.text.trim()

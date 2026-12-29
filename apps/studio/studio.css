@@ -183,6 +183,10 @@
   background: #f2edff;
   color: #6950bc;
 }
+.st-tile.create_calendar_event {
+  background: #def5f1;
+  color: #106d65;
+}
 .studio .st-tile.mini {
   height: 27px;
   width: 27px;

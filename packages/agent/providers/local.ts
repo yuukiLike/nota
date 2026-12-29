@@ -1,4 +1,5 @@
 import type { Model, Note } from '../types.ts'
+import { calendarRequest, wantsCalendar } from '../calendar.ts'
 import { findTime } from '../reminders/time.ts'
 import { refusesAction, todoSubject } from '../intent.ts'
 import { stockQuestion, stockSummary } from '../stock.ts'
@@ -50,6 +51,11 @@ export function localModel(legacy = false): Model {
   return async (messages) => {
     const input = messages.find((m) => m.role === 'user')!.content!
     const previous = messages.at(-1)!
+    if (wantsCalendar(input)) {
+      const event = calendarRequest(input)
+      if ('question' in event) return answer(event.question)
+      return call('create_calendar_event', { title: event.title, source_ids: [] })
+    }
     const wantsTodo =
       /待办|帮我(?:添加|建|创建|安排)|(?:需要|得|记得)(?:先)?(?:买|订|联系|准备|取|送)/.test(input) &&
       !refusesAction(input, 'todo')

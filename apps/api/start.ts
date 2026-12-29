@@ -4,9 +4,15 @@ import { openDatabase, poolFor, migrate } from '@nota/database'
 import { worker, type Engine } from './worker.ts'
 import { localAsr } from '@nota/speech/asr'
 import { localVoice } from '@nota/speech/voice'
-import { accounts, checkProxyOrigins, createAPI } from './http.ts'
+import { accounts, checkProxyOrigins, createAPI, demoUsers } from './http.ts'
+import { macExport } from '../mac/adapter.ts'
 
 const users = accounts()
+const macOwner =
+  process.env.NOTA_MAC_OWNER ||
+  (users === demoUsers || Object.keys(users).length === 1 ? Object.keys(users)[0] : '')
+if (process.env.NOTA_MAC === '1' && !Object.hasOwn(users, macOwner))
+  throw Error('请用 NOTA_MAC_OWNER 指定本机 Apple 写入所用的 Nota 账号')
 const config = process.env.NOTA_LIVE === '1' ? provider('B') : null
 const offlineSpeech = process.env.NOTA_LOCAL_ASR === '1'
 const engine: Engine = {
@@ -27,7 +33,8 @@ checkProxyOrigins(publicUrl, bridgeOrigin)
 const voice = process.env.NOTA_VOICE === '1' ? localVoice() : undefined
 const db = await openDatabase()
 const pool = poolFor(db.connectionString)
-const api = createAPI(pool, engine, users, true, { voice, publicUrl })
+const mac = process.env.NOTA_MAC === '1' ? macExport(pool, macOwner) : undefined
+const api = createAPI(pool, engine, users, true, { voice, publicUrl, mac })
 let mobile: ReturnType<typeof createAPI> | undefined
 let bridge: ReturnType<typeof createAPI> | undefined
 let stopWorker: ReturnType<typeof worker> | undefined

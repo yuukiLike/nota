@@ -25,9 +25,11 @@ export function ToolInfo({ item }: { item: Capability }) {
       <p className="sub">
         {item.id === 'set_reminder'
           ? '按上海时间保存。确认后，在已配对的 iPhone 上打开 Nota 同步并允许通知。'
-          : item.access === 'read'
-            ? '只读 · 查询范围由服务端限定。'
-            : '提议 · 需要本人确认才会生效。'}
+          : item.id === 'create_calendar_event'
+            ? '按上海时间核对一次日程，未指定结束时间时默认一小时。本人确认后，可在支持的设备上写入个人日历。'
+            : item.access === 'read'
+              ? '只读 · 查询范围由服务端限定。'
+              : '提议 · 需要本人确认才会生效。'}
       </p>
     </div>
   )

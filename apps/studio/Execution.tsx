@@ -30,6 +30,8 @@ const edgeLabels: Record<string, string> = {
   'create_todo:__end__': '等待确认',
   'model:set_reminder': '定时提醒',
   'set_reminder:__end__': '提议或追问',
+  'model:create_calendar_event': '安排日程',
+  'create_calendar_event:__end__': '提议或追问',
   'extract:__end__': '无纠错或无查询权',
   'extract:search_vocabulary': '查重',
   'search_vocabulary:__end__': '已存在或无提议权',
@@ -50,6 +52,8 @@ function describeStep(trial: Trace, path: string[], step: number) {
     if (next === 'create_todo')
       return searched ? '根据检索到的原话拟建待办，交给本人确认。' : '输入已包含待办内容，可以直接拟建。'
     if (next === 'set_reminder') return '按上海时间核对原话中的提醒时刻，时间不明确时先追问。'
+    if (next === 'create_calendar_event')
+      return '核对原话里的起止时间和提前提醒。缺少日期或时刻时先追问。'
     return searched ? '根据检索结果回答，不拟建待办。' : '直接返回摘要，没有调用工具。'
   }
   const events = trial.events.filter((event) => event.tool === current)
@@ -77,9 +81,9 @@ function arrange(flow: Flow, compact: boolean) {
   const graph = new Graph().setGraph({
     rankdir: 'TB',
     ranksep: compact ? 28 : 52,
-    nodesep: compact ? 28 : 72,
+    nodesep: compact ? 14 : 32,
     edgesep: compact ? 15 : 34,
-    marginx: compact ? 6 : 18,
+    marginx: compact ? 6 : 10,
     marginy: compact ? 6 : 12,
   })
   for (const id of flow.nodes) {
@@ -87,7 +91,7 @@ function arrange(flow: Flow, compact: boolean) {
     graph.setNode(
       id,
       compact
-        ? { width: terminal ? 91 : 128, height: terminal ? 32 : 52 }
+        ? { width: 78, height: terminal ? 32 : 66 }
         : { width: terminal ? 132 : 210, height: terminal ? 42 : 78 },
     )
   }

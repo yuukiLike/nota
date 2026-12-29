@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import type { Result } from '@nota/agent/types'
+import type { AppleReservation, Todo } from '@nota/client'
 import { selectedAgent } from './profile.ts'
 import { transaction, type Pool, type PoolClient } from '@nota/database'
 import type { Identity } from './devices.ts'
@@ -152,7 +154,28 @@ export async function historyPage(
   return { items: rows.slice(0, 20), more: rows.length > 20 }
 }
 
-export async function state(pool: Pool, owner: string, viewer: string | null) {
+const todoSelect = `SELECT t.id,t.run,t.title,t.created,t.done,t.remind_at,${source},
+  r.result->'proposal'->'calendar' AS calendar,
+  CASE WHEN t.apple_saved THEN 'saved' WHEN t.apple_attempt IS NULL THEN 'off'
+       WHEN t.apple_device_id=$2 OR t.apple_mac_id=$3 THEN 'here' ELSE 'other' END AS apple,
+  CASE WHEN phone.id IS NULL THEN 'off' WHEN phone.id=$2 THEN 'here' ELSE 'other' END AS notification
+  FROM nota_todos t JOIN nota_runs r ON r.id=t.run ${sourceJoin}
+  LEFT JOIN nota_devices phone ON phone.id=t.notification_device_id AND phone.owner=r.owner
+    AND phone.revoked_at IS NULL AND phone.expires>now()
+  WHERE r.owner=$1`
+
+export async function confirmedTodo(pool: Pool, owner: string, mac: string, id: string): Promise<Todo> {
+  const {
+    rows: [row],
+  } = await pool.query(
+    `${todoSelect} AND t.id=$4 AND r.state='ready' AND r.verified AND r.proposal='confirmed'`,
+    [owner, null, mac, id],
+  )
+  if (!row) throw new HttpError(404, '找不到已确认的待办')
+  return { ...row, created: row.created.toISOString(), remind_at: row.remind_at?.toISOString() ?? null }
+}
+
+export async function state(pool: Pool, owner: string, viewer: string | null, mac?: string) {
   const [count, runs, todos, sources] = await Promise.all([
     pool.query(
       "SELECT count(*)::int AS used FROM nota_runs WHERE owner=$1 AND state<>'failed' AND bill_day=" +
@@ -163,15 +186,7 @@ export async function state(pool: Pool, owner: string, viewer: string | null) {
       `SELECT ${fields} FROM nota_runs r ${sourceJoin} WHERE r.owner=$1 ORDER BY serial DESC LIMIT 200`,
       [owner],
     ),
-    pool.query(
-      `SELECT t.id,t.run,t.title,t.created,t.done,t.remind_at,${source},
-       CASE WHEN phone.id IS NULL THEN 'off' WHEN phone.id=$2 THEN 'here' ELSE 'other' END AS notification
-       FROM nota_todos t JOIN nota_runs r ON r.id=t.run ${sourceJoin}
-       LEFT JOIN nota_devices phone ON phone.id=t.notification_device_id AND phone.owner=r.owner
-         AND phone.revoked_at IS NULL AND phone.expires>now()
-       WHERE r.owner=$1 ORDER BY t.created DESC`,
-      [owner, viewer],
-    ),
+    pool.query(`${todoSelect} ORDER BY t.created DESC`, [owner, viewer, mac]),
     pool.query(
       `SELECT id,kind,label FROM nota_device_sources d WHERE owner=$1 AND
          ((revoked_at IS NULL AND (kind='atom' OR expires>now()))
@@ -183,7 +198,32 @@ export async function state(pool: Pool, owner: string, viewer: string | null) {
       [owner],
     ),
   ])
-  return { owner, used: count.rows[0].used, runs: runs.rows, todos: todos.rows, sources: sources.rows }
+  return {
+    owner,
+    used: count.rows[0].used,
+    runs: runs.rows,
+    todos: todos.rows,
+    sources: sources.rows,
+    mac: mac ? true : undefined,
+  }
+}
+
+// A calendar alarm is part of the confirmed event. Never silently omit an
+// elapsed alarm or also turn it into a separate Nota reminder.
+export function proposalDeadline(proposal?: Result['proposal']) {
+  if (!proposal?.calendar) return proposal?.remindAt ?? null
+  const { startAt, endAt, alarmMinutesBefore } = proposal.calendar
+  const start = Date.parse(startAt)
+  const deadline = new Date(start - (alarmMinutesBefore ?? 0) * 60_000)
+  if (
+    proposal.remindAt != null ||
+    !(start < Date.parse(endAt)) ||
+    !Number.isFinite(deadline.getTime()) ||
+    (alarmMinutesBefore !== undefined &&
+      (!Number.isSafeInteger(alarmMinutesBefore) || alarmMinutesBefore <= 0))
+  )
+    throw new HttpError(409, '日程时间无效，请核对后重新提交')
+  return deadline
 }
 
 export async function decide(
@@ -202,30 +242,41 @@ export async function decide(
       await c.query('UPDATE nota_runs SET verified=true WHERE id=$1', [id])
       return { verified: true }
     }
-    if (row.proposal === 'confirmed')
-      return (
-        await c.query('SELECT id,run,title,done,created,remind_at FROM nota_todos WHERE run=$1', [id])
-      ).rows[0]
+    const proposal = row.result?.proposal
+    if (row.proposal === 'confirmed') {
+      const saved = await c.query(
+        'SELECT id,run,title,done,created,remind_at FROM nota_todos WHERE run=$1',
+        [id],
+      )
+      return { ...saved.rows[0], calendar: proposal?.calendar }
+    }
     if (action === 'cancel' && row.proposal) {
       await c.query("UPDATE nota_runs SET proposal='cancelled' WHERE id=$1", [id])
       return { cancelled: true }
     }
     if (!row.verified) throw new HttpError(409, '请先核对录音原话')
-    const remindAt = row.result?.proposal?.remindAt ?? null
+    if (!proposal) throw new HttpError(409, '没有可确认的提议')
     const accepted = await c.query(
       `UPDATE nota_runs SET proposal='confirmed'
        WHERE id=$1 AND proposal='pending' AND expires>clock_timestamp()
        AND ($2::timestamptz IS NULL OR $2>clock_timestamp())`,
-      [id, remindAt],
+      [id, proposalDeadline(proposal)],
     )
     if (!accepted.rowCount) throw new HttpError(409, '提议无效、已放弃或已过期')
-    return (
-      await c.query(
-        'INSERT INTO nota_todos(run,title,remind_at) VALUES($1,$2,$3) RETURNING id,run,title,done,created,remind_at',
-        [id, row.result.proposal.title, remindAt],
-      )
-    ).rows[0]
+    const saved = await c.query(
+      'INSERT INTO nota_todos(run,title,remind_at) VALUES($1,$2,$3) RETURNING id,run,title,done,created,remind_at',
+      [id, proposal.title, proposal.remindAt],
+    )
+    return { ...saved.rows[0], calendar: proposal.calendar }
   })
+}
+
+async function activePhone(c: PoolClient, owner: string, id: string) {
+  const active = await c.query(
+    'SELECT 1 FROM nota_devices WHERE id=$1 AND owner=$2 AND revoked_at IS NULL AND expires>now()',
+    [id, owner],
+  )
+  return !!active.rowCount
 }
 
 export async function claimReminder(pool: Pool, user: Identity, todo: string, takeover: boolean) {
@@ -234,22 +285,98 @@ export async function claimReminder(pool: Pool, user: Identity, todo: string, ta
     const {
       rows: [row],
     } = await c.query(
-      `SELECT t.notification_device_id AS phone, t.remind_at>clock_timestamp() AND NOT t.done AS eligible
+      `SELECT t.notification_device_id AS phone, t.apple_attempt, t.apple_saved,
+              t.remind_at>clock_timestamp() AND NOT t.done AS eligible
        FROM nota_todos t JOIN nota_runs r ON r.id=t.run
        WHERE t.id=$1 AND r.owner=$2 FOR UPDATE OF t`,
       [todo, user.owner],
     )
     if (!row) throw new HttpError(404, '找不到待办')
     if (!row.eligible) throw new HttpError(409, '只能开启尚未完成且未到期的提醒')
+    if (row.apple_saved) throw new HttpError(409, '已保存到 Apple 提醒事项')
     if (row.phone === user.id) return
-    if (row.phone && !takeover) {
-      const active = await c.query(
-        'SELECT 1 FROM nota_devices WHERE id=$1 AND owner=$2 AND revoked_at IS NULL AND expires>now()',
-        [row.phone, user.owner],
-      )
-      if (active.rowCount) throw new HttpError(409, '此提醒已指定其他手机，请刷新后确认是否接管')
-    }
+    if (row.apple_attempt) throw new HttpError(409, '正在核对 Apple 写入结果，暂时不能更换提醒手机')
+    if (row.phone && !takeover && (await activePhone(c, user.owner, row.phone)))
+      throw new HttpError(409, '此提醒已指定其他手机，请刷新后确认是否接管')
     await c.query('UPDATE nota_todos SET notification_device_id=$2 WHERE id=$1', [todo, user.id])
   })
   return { ok: true }
+}
+
+type Writer = Identity | { kind: 'mac'; owner: string; id: string }
+type Reserve = { action: 'reserve' }
+type Receipt = { action: 'complete' | 'release'; attempt: string }
+
+export function writeApple(
+  pool: Pool,
+  user: Writer,
+  todo: string,
+  input: Reserve,
+): Promise<AppleReservation>
+export function writeApple(pool: Pool, user: Writer, todo: string, input: Receipt): Promise<{ ok: true }>
+export function writeApple(
+  pool: Pool,
+  user: Writer,
+  todo: string,
+  input: Reserve | Receipt,
+): Promise<AppleReservation | { ok: true }>
+export async function writeApple(
+  pool: Pool,
+  user: Writer,
+  todo: string,
+  input: Reserve | Receipt,
+): Promise<AppleReservation | { ok: true }> {
+  if ((user.kind !== 'mobile' && user.kind !== 'mac') || !user.id)
+    throw new HttpError(403, '请在已配对的手机或本机 Mac 上操作')
+  const phoneId = user.kind === 'mobile' ? user.id : null
+  const macId = user.kind === 'mac' ? user.id : null
+  return transaction(pool, async (c) => {
+    const {
+      rows: [row],
+    } = await c.query(
+      `SELECT t.apple_device_id=$3 OR t.apple_mac_id=$4 AS here,
+              t.apple_attempt, t.apple_saved, t.notification_device_id,
+              t.done, t.remind_at, r.result->'proposal' AS proposal
+       FROM nota_todos t JOIN nota_runs r ON r.id=t.run
+       WHERE t.id=$1 AND r.owner=$2 AND r.state='ready' AND r.verified AND r.proposal='confirmed'
+       FOR UPDATE OF t`,
+      [todo, user.owner, phoneId, macId],
+    )
+    if (!row) throw new HttpError(404, '找不到已确认的待办')
+
+    // Completing a pending native write is safe after the item is done or due.
+    // A delayed response must never affect a newer attempt on the same phone.
+    if (input.action !== 'reserve') {
+      if (!row.here || row.apple_attempt !== input.attempt)
+        throw new HttpError(409, '写入编号或设备不匹配，请刷新后核对')
+      if (input.action === 'release') {
+        if (row.apple_saved) throw new HttpError(409, '已保存到 Apple，不能撤销写入记录')
+        await c.query(
+          'UPDATE nota_todos SET apple_device_id=NULL,apple_mac_id=NULL,apple_attempt=NULL WHERE id=$1',
+          [todo],
+        )
+      } else if (!row.apple_saved) {
+        await c.query('UPDATE nota_todos SET apple_saved=true,notification_device_id=NULL WHERE id=$1', [
+          todo,
+        ])
+      }
+      return { ok: true }
+    }
+
+    if (row.apple_saved) return { status: 'saved' }
+    if (row.here) return { status: 'recover', attempt: row.apple_attempt }
+    if (row.apple_attempt) throw new HttpError(409, '请在原设备核对 Apple 写入结果')
+    if (row.done) throw new HttpError(409, '已完成的待办不能写入 Apple')
+    const phone = row.notification_device_id
+    if (phone && phone !== phoneId && (await activePhone(c, user.owner, phone)))
+      throw new HttpError(409, '请在接收提醒的原设备上操作')
+    const reserved = await c.query(
+      `UPDATE nota_todos SET apple_device_id=$2,apple_mac_id=$3,apple_attempt=gen_random_uuid()
+       WHERE id=$1 AND ($4::timestamptz IS NULL OR $4>clock_timestamp())
+       RETURNING apple_attempt`,
+      [todo, phoneId, macId, row.remind_at ?? proposalDeadline(row.proposal)],
+    )
+    if (!reserved.rowCount) throw new HttpError(409, '日程或提醒时间已过')
+    return { status: 'reserved', attempt: reserved.rows[0].apple_attempt }
+  })
 }

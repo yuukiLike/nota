@@ -1,13 +1,22 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { localAsr } from '@nota/speech/asr'
 import { chromium, type Request } from 'playwright'
 import { sandbox } from './support.ts'
 
-const { urls, close } = await sandbox(true)
+const realAsr = process.env.NOTA_TEST_VOICE === '1'
+const { urls, engine, close } = await sandbox(true)
 const browser = await chromium
   .launch({
     headless: true,
-    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    args: [
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+      '--use-file-for-fake-audio-capture=' +
+        fileURLToPath(new URL('../fixtures/audio/direct.wav', import.meta.url)),
+    ],
   })
   .catch(async (error) => {
     await close()
@@ -118,6 +127,7 @@ try {
   }
   assert.equal(sampleIds.size, 2)
   await button('录音').click()
+  await page.keyboard.press('AltRight', { delay: 300 })
   await page.getByRole('button', { name: /停止 [1-9]s/ }).click()
   await remove.waitFor()
   await draft.fill('浏览器模拟录制')
@@ -172,6 +182,147 @@ try {
   assert.equal((await state()).used, 10)
   assert.deepEqual(errors, [])
   console.log('✓ 网页录音 · 回执丢失、刷新、录音编号、旧缓存、账号和模式切换、丢弃、满额重试')
+
+  // Use the local preview endpoint. A full account can still dictate without submitting.
+  Object.assign(engine, { localAsr: true, asr: realAsr ? localAsr() : async () => '买电池' })
+  const before = requests.length
+  let previews = 0
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/nota/preview')) previews++
+  })
+  await page.reload()
+  await page.locator('.composer kbd').waitFor()
+  // Keep the first microphone request pending until after keyup, like a permission prompt.
+  const permission = await page.evaluateHandle(() => {
+    const devices = navigator.mediaDevices
+    const open = devices.getUserMedia.bind(devices)
+    let allow!: (stream: MediaStream) => void
+    const pending = new Promise<MediaStream>((resolve) => {
+      allow = resolve
+    })
+    let calls = 0
+    devices.getUserMedia = () => {
+      calls++
+      return pending
+    }
+    return {
+      count() {
+        return calls
+      },
+      async grant() {
+        devices.getUserMedia = open
+        const stream = await open({ audio: true })
+        allow(stream)
+        return stream.getAudioTracks()[0]
+      },
+    }
+  })
+  await page.keyboard.press('AltRight')
+  await page.keyboard.press('AltLeft', { delay: 300 })
+  await page.keyboard.press('AltRight+ArrowLeft', { delay: 250 })
+  await draft.fill('保留输入')
+  await page.keyboard.press('AltRight', { delay: 300 })
+  assert.equal(await draft.inputValue(), '保留输入')
+  await draft.fill('')
+  await button('账户设置').click()
+  await page.keyboard.press('AltRight', { delay: 300 })
+  await button('关闭').click()
+  await button('对话记录').click()
+  await page.getByRole('searchbox').waitFor()
+  await page.keyboard.press('AltRight', { delay: 300 })
+  await button('便签').click()
+  await page.locator('.composer kbd').waitFor()
+  assert.equal(await permission.evaluate((p) => p.count()), 0)
+  await page.keyboard.down('AltRight')
+  await page.getByText('正在打开麦克风…', { exact: true }).waitFor()
+  await page.keyboard.up('AltRight')
+  await page.locator('.composer kbd').waitFor()
+  assert.equal(await permission.evaluate((p) => p.count()), 1)
+  const lateTrack = await permission.evaluateHandle((p) => p.grant())
+  await page.waitForFunction((track) => track.readyState === 'ended', lateTrack)
+  assert.equal(await remove.count(), 0)
+
+  await draft.focus()
+  await page.keyboard.down('AltRight')
+  await page.getByText('松开结束', { exact: true }).waitFor()
+  await page.keyboard.down('AltRight')
+  await page.getByRole('button', { name: /停止 [3-9]s/ }).waitFor()
+  await page.keyboard.up('AltRight')
+  await page.getByText(/已在本机转写/).waitFor()
+  assert.match(await draft.inputValue(), /电池/)
+  assert.equal(previews, 1)
+  await page.keyboard.press('AltRight', { delay: 300 })
+  await remove.click()
+  await draft.fill('')
+
+  await page.keyboard.down('AltRight')
+  await page.getByRole('button', { name: /停止 [1-9]s/ }).waitFor()
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await remove.waitFor()
+  await page.keyboard.up('AltRight')
+  await page.waitForFunction(() => !document.querySelector<HTMLTextAreaElement>('#draft')?.disabled)
+  assert.equal(previews, 2)
+  assert.equal(requests.length, before)
+  assert.deepEqual(errors, [])
+  console.log('✓ 按住右 Option · 松开转写、重复按键、失焦停止、草稿与弹窗保护、无自动提交')
+
+  await button('账户设置').click()
+  await button('切换到小北').click()
+  await page.locator('.composer kbd').waitFor()
+  await draft.fill('先提交这一段')
+  async function startNext(lost: boolean) {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(
+      submit,
+      async (route) => {
+        const response = await route.fetch()
+        assert.equal(response.status(), 202)
+        await gate
+        if (lost) await route.abort()
+        else await route.fulfill({ response })
+      },
+      { times: 1 },
+    )
+    await button('提交').click()
+    await page.keyboard.down('AltRight')
+    await page.getByText('松开结束', { exact: true }).waitFor()
+    return release
+  }
+  // The first receipt comes back midway through the next recording.
+  const acknowledge = await startNext(false)
+  acknowledge()
+  await button('提交中').waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: /停止 [3-9]s/ }).waitFor()
+  await page.keyboard.up('AltRight')
+  await page.getByText(/已在本机转写/).waitFor()
+  assert.match(await draft.inputValue(), /电池/)
+  assert.equal(requests.length, before + 1)
+
+  // The next recording finishes first. Losing the prior receipt must not
+  // overwrite it, and retrying the prior submission must reuse its key.
+  const drop = await startNext(true)
+  await page.getByRole('button', { name: /停止 [3-9]s/ }).waitFor()
+  await page.keyboard.up('AltRight')
+  await page.getByPlaceholder(/下一段已录好/).waitFor()
+  drop()
+  await page.getByText(/下一段录音已暂存/).waitFor()
+  await button('提交').click()
+  await page.waitForFunction(() =>
+    document.querySelector('.attachment [role=status]')?.textContent?.includes('已在本机转写'),
+  )
+  assert.match(await draft.inputValue(), /电池/)
+  assert.equal(requests.length, before + 3)
+  assert.equal(
+    requests.at(-1)!.headers()['idempotency-key'],
+    requests.at(-2)!.headers()['idempotency-key'],
+  )
+  assert.equal((await state()).used, 2)
+  assert.equal(previews, 4)
+  assert.deepEqual(errors, [])
+  console.log('✓ 连续录音 · 上段提交时立即按键、回执迟到或丢失、重试保留新录音')
 } finally {
   await browser.close()
   await close()

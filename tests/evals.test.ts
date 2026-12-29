@@ -10,7 +10,16 @@ import {
   type Result,
   type Message,
 } from '@nota/agent'
-import { evaluate, defaults, loadSuite, grade, audioFile, summarize, type Attempt } from '@nota/evals'
+import {
+  evaluate,
+  defaults,
+  loadSuite,
+  grade,
+  audioFile,
+  summarize,
+  type Attempt,
+  type Suite,
+} from '@nota/evals'
 import { makeSearch, transcriptDiff } from '@nota/evals/suite'
 import { createLab } from '../apps/lab/server.ts'
 
@@ -199,7 +208,7 @@ test('本机协议替身 · 两个模型收到各自提示词，同一段录音�
     assert.equal(call.messages[1].content, suite.inputs.prepare)
     assert.deepEqual(
       call.tools.map((t: any) => t.function.name),
-      ['search_notes', 'create_todo', 'set_reminder'],
+      ['search_notes', 'create_todo', 'set_reminder', 'create_calendar_event'],
     )
     assert.equal(call.tool_choice, 'auto')
     assert.ok(!JSON.stringify(call).includes('expect'))
@@ -245,4 +254,54 @@ test('西红柿评测 · 进销价混淆、漏查冲突订单和错误的提醒�
   )
   const proposal = { ...result(meeting).proposal!, remindAt: '2027-01-01T14:00:00.000Z' }
   assert.ok(grade(meeting.expect, { ...result(meeting), proposal }).critical)
+})
+
+test('日程评测 · 事件和提议均须符合起止时间与提前间隔，普通待办或提醒不能代替', async () => {
+  const now = '2026-12-29T02:00:00Z'
+  const calendar = {
+    startAt: '2027-01-06T07:00:00Z',
+    endAt: '2027-01-06T08:00:00Z',
+    alarmMinutesBefore: 1440,
+  }
+  const samples: Suite = {
+    notes: {},
+    inputs: {
+      dinner: '下周三下午三点约张总吃饭，提前一天提醒我。',
+      missing: '下周三下午约张总吃饭，提前一天提醒我。',
+    },
+    cases: [
+      {
+        id: 'dinner',
+        name: '约饭',
+        now,
+        input: 'dinner',
+        history: [],
+        expect: { action: 'calendar', calendar, contains: ['张总', '吃饭'], forbid: [] },
+      },
+      {
+        id: 'missing',
+        name: '缺少具体时刻',
+        now,
+        input: 'missing',
+        history: [],
+        expect: { action: 'ask-time', contains: [], forbid: [] },
+      },
+    ],
+  }
+  const report = await evaluate(samples, defaults(samples))
+  assert.equal(report.summary.b.passed, 2)
+  const [row] = report.rows
+  const result = row.trials[0][1].result!
+  const proposal = result.proposal!
+  assert.ok(grade(row.expect, { ...result, events: [] }).critical)
+  for (const changes of [{ startAt: now }, { endAt: now }, { alarmMinutesBefore: 0 }]) {
+    const bad = { ...proposal, calendar: { ...calendar, ...changes } }
+    assert.ok(grade(row.expect, { ...result, proposal: bad }).critical)
+    assert.ok(
+      grade(row.expect, { ...result, events: [{ tool: 'create_calendar_event', ...bad }] }).critical,
+    )
+  }
+  for (const action of ['draft', 'reminder', 'ask-time'] as const)
+    assert.ok(grade({ action, contains: [], forbid: [] }, result).critical)
+  assert.ok(grade(row.expect, { ...result, summary: '已写入日历。' }).critical)
 })

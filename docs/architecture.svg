@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="454" viewBox="0 0 960 454" role="img" aria-labelledby="title description">
+  <title id="title">Nota 三端协作与任务处理</title>
+  <desc id="description">网页生成配对码。手机可提交、核对和接收提醒。运行 Nota 固件的 ATOM 用 USB 按键控制 Mac 收音，桥接程序提交录音。Fastify 验证账号，PostgreSQL 在同一事务内登记任务和额度，后台 Agent 调用工具。网页用 SSE、手机用前台长轮询取回结果，由用户确认写入。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse">
+      <path d="M0 .5 6 3.5 0 6.5Z" fill="#52617a"/>
+    </marker>
+    <style>
+      text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;fill:#243149}
+      .name{font-size:21px;font-weight:650}
+      .body{font-size:17px;fill:#374760}
+      .line{fill:none;stroke:#52617a;stroke-width:2;marker-end:url(#arrow)}
+      .label{font-size:16px;fill:#44536b}
+      .icon{stroke:#35425c;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
+    </style>
+  </defs>
+  <rect width="960" height="454" rx="20" fill="#f7f8fb"/>
+  <g stroke="#cbd3e0" fill="#fff">
+    <rect x="22" y="20" width="292" height="114" rx="13"/>
+    <rect x="334" y="20" width="292" height="114" rx="13"/>
+    <rect x="646" y="20" width="292" height="114" rx="13"/>
+  </g>
+  <g transform="translate(40 38)">
+    <rect width="36" height="36" rx="10" fill="#ffdf78"/>
+    <g class="icon"><rect x="7" y="8" width="22" height="16" rx="2"/><path d="M18 24v4m-6 0h12"/></g>
+    <text x="46" y="26" class="name">网页</text>
+    <text y="62" class="body">生成配对码，录入便签</text>
+    <text y="85" class="body">核对原话，确认或放弃提议</text>
+  </g>
+  <g transform="translate(352 38)">
+    <rect width="36" height="36" rx="10" fill="#bce8cf"/>
+    <g class="icon"><rect x="10" y="5" width="16" height="26" rx="3"/><path d="M16 27h4"/></g>
+    <text x="46" y="26" class="name">手机 App</text>
+    <text y="62" class="body">配对后录音、核对、勾选待办</text>
+    <text y="85" class="body">iPhone 在本机安排通知</text>
+  </g>
+  <g transform="translate(664 38)">
+    <rect width="36" height="36" rx="10" fill="#ccdefe"/>
+    <g class="icon"><rect x="9" y="9" width="18" height="18" rx="4"/><path d="M14 6v3m8-3v3m-8 18v3m8-3v3M6 14h3m-3 8h3m18-8h3m-3 8h3"/><circle cx="18" cy="18" r="4"/></g>
+    <text x="46" y="26" class="name">ATOM + Mac</text>
+    <text y="62" class="body">Nota 固件经 USB 传递按键</text>
+    <text y="85" class="body">Mac 桥接程序收音并配对</text>
+  </g>
+  <path d="M88 139v57" class="line" marker-start="url(#arrow)"/>
+  <path d="M393 139v57" class="line" marker-start="url(#arrow)"/>
+  <path d="M710 134v62" class="line"/>
+  <g class="label">
+    <text x="103" y="173">提交 · SSE 更新</text>
+    <text x="408" y="173">提交 · 前台长轮询</text>
+    <text x="725" y="173">核对后提交录音</text>
+  </g>
+  <rect x="22" y="201" width="916" height="64" rx="12" fill="#243149"/>
+  <text x="43" y="240" class="name" style="fill:#fff">Node.js · Fastify</text>
+  <text x="913" y="239" text-anchor="end" font-size="18" style="fill:#f3f6ff">验证账号与设备　·　分发处理结果　·　收到确认后保存事项</text>
+  <path d="M104 270v48" class="line" marker-start="url(#arrow)"/>
+  <text x="120" y="300" class="label">登记任务 · 读取结果</text>
+  <rect x="22" y="323" width="392" height="111" rx="13" fill="#fff" stroke="#cbd3e0"/>
+  <text x="42" y="357" class="name">PostgreSQL</text>
+  <text x="42" y="388" class="body">任务入队与占用额度在同一事务中完成</text>
+  <text x="42" y="413" class="body">按录音编号去重，最终失败返还额度</text>
+  <rect x="546" y="323" width="392" height="111" rx="13" fill="#eaf1ff" stroke="#afc7f5"/>
+  <text x="566" y="357" class="name">后台 Agent · Vercel AI SDK</text>
+  <text x="566" y="388" class="body">按需转写，选择工具检索原话</text>
+  <text x="566" y="413" class="body">返回回答，或拟建待办、提醒和日程</text>
+  <path d="M424 366h112" class="line"/>
+  <path d="M536 395H424" class="line"/>
+  <g text-anchor="middle" class="label">
+    <text x="480" y="356">取任务</text>
+    <text x="480" y="418">写结果</text>
+  </g>
+</svg>

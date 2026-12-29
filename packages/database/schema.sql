@@ -96,6 +96,16 @@ ALTER TABLE nota_todos ADD COLUMN IF NOT EXISTS notification_device_id uuid REFE
 CREATE INDEX IF NOT EXISTS nota_notification_owner ON nota_todos(notification_device_id)
   WHERE notification_device_id IS NOT NULL;
 
+-- A native write may have succeeded even if its response was lost. Keep its
+-- reservation through device revocation and task completion until reconciled.
+-- The Mac is local to the server. Its ID never grants a device login.
+ALTER TABLE nota_todos ADD COLUMN IF NOT EXISTS apple_device_id uuid REFERENCES nota_devices(id);
+ALTER TABLE nota_todos ADD COLUMN IF NOT EXISTS apple_mac_id uuid;
+ALTER TABLE nota_todos ADD COLUMN IF NOT EXISTS apple_attempt uuid
+  CHECK (num_nonnulls(apple_device_id,apple_mac_id) = CASE WHEN apple_attempt IS NULL THEN 0 ELSE 1 END);
+ALTER TABLE nota_todos ADD COLUMN IF NOT EXISTS apple_saved boolean NOT NULL DEFAULT false
+  CHECK (NOT apple_saved OR (apple_attempt IS NOT NULL AND notification_device_id IS NULL));
+
 CREATE OR REPLACE VIEW nota_device_sources AS
   SELECT d.id,d.owner,d.kind,d.revoked_at,d.expires,
          CASE WHEN d.kind='mobile' OR EXISTS (

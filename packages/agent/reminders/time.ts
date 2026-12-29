@@ -4,7 +4,7 @@ const duration = '(?:[0-9零〇一二两三四五六七八九十半几]+个?|个
 const offset = new RegExp(`(?:过|隔|再等|还有|前|后)${duration}|${duration}[以之]?[前后]`)
 const day = /[今明后]\s*[天日]|[今明](?=[早晚])/g
 const digits = '[0-9零〇一二两三四五六七八九十]+'
-const clock = new RegExp(
+export const clock = new RegExp(
   String.raw`(?:${day.source})?\s*(?:(凌晨|早上|上午|中午|下午|晚上|早|晚)\s*)?(${digits})\s*(?::\s*\d{2}|[点时](?:\s*(?:半|整|${digits})(?:\s*分)?)?)`,
   'gu',
 )

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.nota.local.NotaApple</string>
+    <key>CFBundleName</key>
+    <string>Nota</string>
+    <key>CFBundleDisplayName</key>
+    <string>Nota</string>
+    <key>CFBundleExecutable</key>
+    <string>NotaApple</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Nota 需要查看默认日历名称，添加你确认的个人日程，并按编号核对写入结果。不会发送邀请。</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Nota 需要查看默认清单名称，添加你确认的提醒事项，并按编号核对写入结果。</string>
+</dict>
+</plist>

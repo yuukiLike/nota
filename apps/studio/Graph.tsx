@@ -44,9 +44,10 @@ function Overview({
   const actions = [
     note.tools.includes('create_todo') && '待办',
     note.tools.includes('set_reminder') && '提醒',
+    note.tools.includes('create_calendar_event') && '日程',
   ]
     .filter(Boolean)
-    .join('与')
+    .join('、')
   const word = workspace.agents.find((a) => a.id === 'vocabulary')!
   const lookup = word.tools.includes('search_vocabulary')
   const propose = lookup && word.tools.includes('propose_word')
@@ -153,7 +154,7 @@ function Overview({
           <Tile kind="output" />
           <b>便签结果</b>
         </span>
-        <small>{actions ? actions + '需本人确认' : '已关闭待办与提醒'}</small>
+        <small>{actions ? actions + '待确认' : '已关闭全部提议'}</small>
       </div>
       <a
         className="st-node data"
@@ -228,7 +229,7 @@ function Frameworks({ close, see }: { close: () => void; see: () => void }) {
             执行路径 · 条件分支
           </h3>
           <p>
-            查到原话后，助手会根据查询结果决定直接回答、继续查询，还是提议待办或提醒。每次任务最多调用模型三轮。
+            查到原话后，助手会根据查询结果决定直接回答、继续查询，还是提议待办、提醒或日程。每次任务最多调用模型三轮。
           </p>
           <p>「全部分支」显示可选路径。「本次路径」按试运行时的实际执行顺序回放。</p>
         </section>
@@ -238,8 +239,7 @@ function Frameworks({ close, see }: { close: () => void; see: () => void }) {
             Nota · 业务规则
           </h3>
           <p>
-            待办、提醒和新词都需要本人确认。提醒按上海时间保存，须在已配对的 iPhone 上打开 Nota
-            同步并允许通知。
+            待办、提醒、日程和新词都需要本人确认。提醒和日程按上海时间保存。写入个人日历前，还需要在设备上授权。
           </p>
         </section>
         <button className="primary" onClick={see}>

@@ -86,6 +86,27 @@ try {
   await button('运行测试').click()
   await page.locator('dialog .st-steps').getByText(/22:00/).first().waitFor()
   assert.match(await page.locator('dialog .st-steps').innerText(), /上海时间/)
+  await button('个人日程').click()
+  await button('运行测试').click()
+  await page.locator('dialog .st-step').getByText('create_calendar_event').waitFor()
+  assert.match(
+    await page.locator('dialog .st-step p').innerText(),
+    /约张总吃饭.*15:00.*16:00.*上海时间.*提前 1 天提醒/,
+  )
+  await button('在画布查看路径').click()
+  const path = page.locator('.st-path button')
+  await path.first().waitFor()
+  assert.deepEqual(await path.allTextContents(), ['开始', '判断意图', '拟建日程', '结束'])
+  await path.nth(2).click()
+  await page.locator('.st-node.current .st-tile.create_calendar_event').waitFor()
+  assert.match(await page.locator('.st-replay p').innerText(), /提前 1 天提醒/)
+  await page.locator('.st-node.current').click()
+  await page
+    .locator('.st-tool-info')
+    .getByText(/不发送邀请/)
+    .waitFor()
+  await button('返回配置').click()
+  await button(/^试运行$/).click()
   await button('查后拟建').click()
   await button('运行测试').click()
   await page
@@ -93,7 +114,6 @@ try {
     .getByText(/待确认.*12 套/)
     .waitFor()
   await button('在画布查看路径').click()
-  const path = page.locator('.st-path button')
   await path.first().waitFor()
   assert.deepEqual(await path.allTextContents(), [
     '开始',
@@ -242,7 +262,7 @@ try {
   await button('录音样本').click()
   await button(/直接拟建/).click()
   await button(/试转写/).click()
-  await button('提交').waitFor()
+  await page.getByText(/已在本机转写，请核对/).waitFor()
   assert.match(await page.locator('#draft').inputValue(), /电池/)
   const corrected = realSpeech
     ? '帮我建一条买电池的待办。'

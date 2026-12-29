@@ -1,6 +1,7 @@
 export { wavHeader } from '@nota/speech/wav'
 // No Node imports at runtime. This module also ships in the Expo bundle.
-import type { Result } from '@nota/agent/types'
+import type { CalendarEvent, Result } from '@nota/agent/types'
+export type { CalendarEvent } from '@nota/agent/types'
 
 export type DeviceSource = {
   id: string | null
@@ -30,6 +31,8 @@ export function citationTitle(run: Run, id: string) {
 export type Todo = {
   source?: DeviceSource
   notification?: 'off' | 'here' | 'other'
+  apple?: 'off' | 'here' | 'other' | 'saved'
+  calendar?: CalendarEvent | null
   id: string
   created: string
   title: string
@@ -37,6 +40,9 @@ export type Todo = {
   run: string
   remind_at?: string | null
 }
+// Only a fresh reservation authorizes a native create. A recovered attempt
+// needs reconciliation with the original device's local record first.
+export type AppleReservation = { status: 'reserved' | 'recover'; attempt: string } | { status: 'saved' }
 export function formatReminderTime(iso: string): string {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Shanghai',
@@ -50,7 +56,14 @@ export function formatReminderTime(iso: string): string {
   const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
   return `${values.year}/${values.month}/${values.day} ${values.hour}:${values.minute}`
 }
-export type State = { owner: string; used: number; runs: Run[]; todos: Todo[]; sources: DeviceSource[] }
+export type State = {
+  owner: string
+  used: number
+  runs: Run[]
+  todos: Todo[]
+  sources: DeviceSource[]
+  mac?: boolean
+}
 export type Submission = { text?: string; wav?: string; recordingId?: string }
 // Protect relative dates in a pending recording. The server's own clock
 // independently determines which billing day is charged on first admission.
@@ -190,6 +203,35 @@ export class NotaClient {
   }
   async claimReminder(todoId: string, takeover = false) {
     await this.call('nota/todos/' + encodeURIComponent(todoId) + '/reminder', { takeover })
+  }
+  async reserveApple(todoId: string): Promise<AppleReservation> {
+    const result = await this.call<AppleReservation>(
+      'nota/todos/' + encodeURIComponent(todoId) + '/apple',
+      {
+        action: 'reserve',
+      },
+    )
+    if (result?.status === 'saved') return result
+    if (
+      (result?.status !== 'reserved' && result?.status !== 'recover') ||
+      typeof result.attempt !== 'string' ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(result.attempt)
+    )
+      throw new ApiError('无法核实 Apple 写入状态，请在原设备上核对')
+    return result
+  }
+  private async finishApple(todoId: string, action: 'complete' | 'release', attempt: string) {
+    const result = await this.call<{ ok: true }>('nota/todos/' + encodeURIComponent(todoId) + '/apple', {
+      action,
+      attempt,
+    })
+    if (result?.ok !== true) throw new ApiError('无法核实 Apple 写入回执，请在原设备上核对')
+  }
+  completeApple(todoId: string, attempt: string) {
+    return this.finishApple(todoId, 'complete', attempt)
+  }
+  releaseApple(todoId: string, attempt: string) {
+    return this.finishApple(todoId, 'release', attempt)
   }
   async reportBoard(board: Board) {
     await this.call('device/board', board, 'PATCH')

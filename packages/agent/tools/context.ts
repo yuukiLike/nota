@@ -9,7 +9,7 @@ export type ToolContext = {
   path?: string[]
 }
 
-// Neither a todo nor a reminder may cite notes outside this run.
+// Proposals may cite only notes retrieved during this run.
 export function proposal(
   { title, source_ids: sourceIds }: { title: string; source_ids: string[] },
   { events, sources }: ToolContext,
