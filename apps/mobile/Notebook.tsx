@@ -29,6 +29,8 @@ import { useHistory } from './useHistory'
 import { watchForeground } from './sync'
 import { reminders } from './notifications'
 import type { ReminderState, ReminderStatus } from './reminders'
+import { recordings } from './recordingStorage'
+import { retryNotice, type Recording } from './retry'
 
 const date = (stamp: string) =>
   new Date(stamp).toLocaleString('zh-CN', {
@@ -222,7 +224,7 @@ function Note({
   )
 }
 
-type Draft = { text: string; wav?: string; duration?: number }
+type Draft = { text: string; wav?: string; recordingId?: string; duration?: number }
 export default function Notebook({
   connection,
   onExit,
@@ -235,7 +237,12 @@ export default function Notebook({
   const [device, setDevice] = useState<Awaited<ReturnType<NotaClient['device']>>>()
   const localAsr = device?.asr && device.localAsr
   const [draft, setDraft] = useState<Draft>({ text: '' })
-  const voice = useVoice((recording) => setDraft((previous) => ({ ...previous, ...recording })))
+  const [retry, setRetry] = useState<Recording | 'unreadable' | null>()
+  const [retryInfo, setRetryInfo] = useState('')
+  const voice = useVoice((recording) => {
+    const recordingId = randomUUID()
+    setDraft((previous) => ({ ...previous, ...recording, recordingId }))
+  })
   const [working, setBusy] = useState(false)
   const [previewing, setPreviewing] = useState(false)
   const busy = working || voice.active
@@ -256,6 +263,43 @@ export default function Notebook({
   useEffect(() => {
     if (pending.current?.draft !== draft) pending.current = null
   }, [draft])
+
+  const processing = device?.processing
+  useEffect(() => {
+    if (!processing) return
+    let stopped = false
+    setRetry(undefined)
+    recordings.restore(connection, processing).then(
+      (copy) => {
+        if (!stopped) setRetry(copy)
+      },
+      () => {
+        if (!stopped) setRetry('unreadable')
+      },
+    )
+    return () => {
+      stopped = true
+    }
+  }, [connection, processing])
+
+  const clearRetry = useCallback(async (notice = '') => {
+    setRetry(null)
+    setRetryInfo(notice)
+    try {
+      await recordings.clear()
+    } catch {
+      setRetry('unreadable')
+    }
+  }, [])
+  const resolved =
+    retry && retry !== 'unreadable' && state && processing && processing === retry.processing
+      ? retryNotice(retry, processing, state.runs)
+      : ''
+  useEffect(() => {
+    // A receipt can arrive through synchronization before the HTTP reply.
+    // Keep the editable draft independent from this read-only retry copy.
+    if (resolved && !busy && !leaving.current) void clearRetry(resolved)
+  }, [resolved, busy, clearRetry])
 
   const fail = useCallback(
     (e: unknown, automatic = false) => {
@@ -363,36 +407,77 @@ export default function Notebook({
       }
     }, false)
   }
+  async function sendRecording(recording: Recording, original?: Draft) {
+    if (!processing || !state) return
+    if (original) {
+      if (retry !== null) return
+      setRetryInfo('')
+      try {
+        await recordings.save(connection, recording)
+      } catch {
+        await clearRetry()
+        throw new ApiError('无法安全暂存录音，本次未发送。请检查本机存储后重试。')
+      }
+      if (leaving.current) return
+    }
+    const result = await recordings.send(client, recording, processing, state.runs)
+    if (leaving.current) return
+    if (result.pending) setRetry(recording)
+    else {
+      setRetry(result.cleanupFailed ? 'unreadable' : null)
+      setRetryInfo(result.notice ?? '')
+    }
+    if (original && (result.pending || !result.error))
+      setDraft((current) => (current === original ? { text: '' } : current))
+    if (result.error && !result.pending) throw result.error
+  }
   function submit() {
     Keyboard.dismiss()
     void perform(async () => {
       // A lost HTTP response must not spend a second slot for the same draft.
       if (pending.current?.draft !== draft) pending.current = { draft, key: randomUUID() }
-      await client.submit({ text: draft.text, wav: draft.wav }, pending.current.key)
+      const key = pending.current.key
+      if (draft.wav) {
+        if (!processing || !draft.recordingId) return
+        return sendRecording(
+          {
+            input: { text: draft.text, wav: draft.wav, recordingId: draft.recordingId },
+            key,
+            created: Date.now(),
+            processing,
+          },
+          draft,
+        )
+      }
+      await client.submit({ text: draft.text }, key)
       pending.current = null
-      setDraft({ text: '' })
+      setDraft((current) => (current === draft ? { text: '' } : current))
     })
   }
   function disconnect() {
-    Alert.alert('断开此手机？', '本机登录信息和定时通知将被清除，便签与待办仍保留在电脑上。', [
-      { text: '取消', style: 'cancel' },
-      {
-        text: '断开',
-        style: 'destructive',
-        onPress: () =>
-          perform(async () => {
-            leaving.current = true
-            sync.current?.stop()
-            let notice = ''
-            try {
-              await client.disconnect()
-            } catch {
-              notice = '已退出本机，请在电脑撤销此手机的连接。'
-            }
-            await onExit(notice)
-          }),
-      },
-    ])
+    Alert.alert(
+      '断开此手机？',
+      '本机登录信息、待重试录音和定时通知将被清除，便签与待办仍保留在电脑上。',
+      [
+        { text: '取消', style: 'cancel' },
+        {
+          text: '断开',
+          style: 'destructive',
+          onPress: () =>
+            perform(async () => {
+              leaving.current = true
+              sync.current?.stop()
+              let notice = ''
+              try {
+                await client.disconnect()
+              } catch {
+                notice = '已退出本机，请在电脑撤销此手机的连接。'
+              }
+              await onExit(notice)
+            }),
+        },
+      ],
+    )
   }
   async function enableReminder(run: string, takeover = false) {
     if (!reminders || leaving.current || AppState.currentState !== 'active') return
@@ -488,6 +573,49 @@ export default function Notebook({
       {browsing && !!state?.sources?.length && (
         <Sources sources={state.sources} history={history} disabled={busy} />
       )}
+      {state && view === 'notes' && !!retryInfo && <Text style={ui.muted}>{retryInfo}</Text>}
+      {state &&
+        view === 'notes' &&
+        retry &&
+        (retry === 'unreadable' || retry.processing === processing) &&
+        !resolved && (
+          <View style={ui.card}>
+            <Text style={ui.subtitle}>上次提交的录音</Text>
+            {retry === 'unreadable' ? (
+              <Text style={ui.body}>
+                本机副本已丢失、无法读取或处理模式已变。请先到历史中核对，再清除本机副本。
+              </Text>
+            ) : (
+              <>
+                <Text style={ui.body}>{retry.input.text || '录音待转写'}</Text>
+                <Text style={ui.muted}>
+                  {date(new Date(retry.created).toISOString())}{' '}
+                  未收到回执，本机已加密暂存。原样重试不会重复扣次数。
+                </Text>
+              </>
+            )}
+            <View style={ui.row}>
+              {retry !== 'unreadable' && (
+                <Button
+                  primary
+                  label="原样重试"
+                  disabled={busy}
+                  onPress={() => perform(() => sendRecording(retry))}
+                />
+              )}
+              <Button
+                label="清除本机副本"
+                disabled={busy}
+                onPress={() =>
+                  Alert.alert('清除待重试录音？', '这台手机将无法再重试，已提交的便签不受影响。', [
+                    { text: '取消', style: 'cancel' },
+                    { text: '清除', style: 'destructive', onPress: () => void clearRetry() },
+                  ])
+                }
+              />
+            </View>
+          </View>
+        )}
       {state && device && view === 'notes' && (
         <View style={ui.card}>
           <TextInput
@@ -562,6 +690,8 @@ export default function Notebook({
             </View>
           ) : draft.wav ? (
             <Text style={ui.muted}>已附合成录音。提交后可回听、核对，再决定是否创建。</Text>
+          ) : retry ? (
+            <Text style={ui.muted}>可以继续打字。处理上方录音后可再录一段。</Text>
           ) : (
             <>
               <ErrorText message={voice.error} />
@@ -575,7 +705,7 @@ export default function Notebook({
           {exhausted && <Text style={ui.muted}>今天的额度已用完，上海时间零点恢复。</Text>}
           {!voice.active && (
             <View style={[ui.row, ui.spread]}>
-              {!draft.wav && (
+              {!draft.wav && retry === null && (
                 <Button
                   label="录音"
                   disabled={busy || (exhausted && !localAsr)}
@@ -589,17 +719,27 @@ export default function Notebook({
               )}
               {draft.text || draft.wav ? (
                 <Button label="清空" disabled={busy} onPress={() => setDraft({ text: '' })} />
-              ) : (
+              ) : retry === null ? (
                 <Button
                   label="试用录音样本"
                   disabled={busy}
-                  onPress={() => perform(async () => setDraft(await client.example('direct')), false)}
+                  onPress={() =>
+                    perform(async () => {
+                      const sample = await client.example('direct')
+                      setDraft({ ...sample, recordingId: randomUUID() })
+                    }, false)
+                  }
                 />
-              )}
+              ) : null}
               <Button
                 primary
                 label="提交"
-                disabled={busy || exhausted || (!draft.text.trim() && !(draft.wav && device.asr))}
+                disabled={
+                  busy ||
+                  exhausted ||
+                  (!!draft.wav && retry !== null) ||
+                  (!draft.text.trim() && !(draft.wav && device.asr))
+                }
                 onPress={submit}
               />
             </View>

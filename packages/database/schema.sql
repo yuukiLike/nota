@@ -29,6 +29,19 @@ CREATE TABLE IF NOT EXISTS nota_runs (
 );
 -- A slot remains occupied across worker crashes, cancellation and confirmation.
 CREATE UNIQUE INDEX IF NOT EXISTS nota_free_slots ON nota_runs(owner,bill_day,slot) WHERE state <> 'failed';
+-- A capture can outlive an HTTP request, a device session and a billing day.
+-- Keep this identity even after the user removes the audio bytes.
+ALTER TABLE nota_runs ADD COLUMN IF NOT EXISTS recording_id uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS nota_recording_owner ON nota_runs(owner,recording_id)
+  WHERE recording_id IS NOT NULL;
+-- Remember secondary request keys only when a client retried a recording
+-- under a new key. Normal submissions already have nota_runs.request_key.
+CREATE TABLE IF NOT EXISTS nota_request_aliases (
+  owner text NOT NULL REFERENCES nota_accounts,
+  request_key uuid NOT NULL,
+  run uuid NOT NULL REFERENCES nota_runs ON DELETE CASCADE,
+  PRIMARY KEY(owner, request_key)
+);
 CREATE INDEX IF NOT EXISTS nota_inbox ON nota_runs(owner,serial DESC);
 CREATE INDEX IF NOT EXISTS nota_work ON nota_runs(serial) WHERE state IN ('queued','running');
 CREATE TABLE IF NOT EXISTS nota_todos (

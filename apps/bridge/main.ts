@@ -95,6 +95,7 @@ async function main() {
     if (expired) console.log('已清理 ' + expired + ' 条过期录音，请核对当天记录。')
   }
   async function submit(wav: Buffer, sample?: string) {
+    const recordingId = randomUUID()
     let text = sample ?? ''
     if (sample || (asr && !localAsr)) {
       const question = sample
@@ -135,7 +136,7 @@ async function main() {
     controller.signal.throwIfAborted()
     device?.status('sending')
     const key = randomUUID()
-    const input = { text, wav: wav.toString('base64') }
+    const input = { text, wav: wav.toString('base64'), recordingId }
     const send = () => client.submit(input, key)
     const result = outbox
       ? await outbox.submit(input, key)

@@ -9,6 +9,7 @@ export type DeviceSource = {
 }
 export type Run = {
   source?: DeviceSource
+  recordingId?: string | null
   citation_labels?: Record<string, string> | null
   agent_name?: string | null
   id: string
@@ -50,6 +51,18 @@ export function formatReminderTime(iso: string): string {
   return `${values.year}/${values.month}/${values.day} ${values.hour}:${values.minute}`
 }
 export type State = { owner: string; used: number; runs: Run[]; todos: Todo[]; sources: DeviceSource[] }
+export type Submission = { text?: string; wav?: string; recordingId?: string }
+// Protect relative dates in a pending recording. The server's own clock
+// independently determines which billing day is charged on first admission.
+const shanghaiDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' })
+export function recordingExpired(created: number, now = Date.now()) {
+  return (
+    !Number.isSafeInteger(created) ||
+    created > now ||
+    now - created >= 86_400_000 ||
+    shanghaiDay.format(created) !== shanghaiDay.format(now)
+  )
+}
 export type Connection = { url: string; token: string; owner: string }
 export type Board = { board: 'atoms3' | 'atoms3r'; id: string; version: string }
 export class ApiError extends Error {
@@ -193,7 +206,7 @@ export class NotaClient {
   async preview(wav: string) {
     return (await this.call<{ text: string }>('nota/preview', { wav })).text
   }
-  submit(input: { text?: string; wav?: string }, key: string) {
+  submit(input: Submission, key: string) {
     return this.call<{ id: string; state: Run['state']; replay: boolean }>(
       'nota/runs',
       input,

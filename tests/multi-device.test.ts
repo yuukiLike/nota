@@ -80,15 +80,19 @@ test('桥接补传 · 服务已收录但回执丢失，重启原设备后账号�
       throw new ApiError('连接中断')
     },
   })
-  assert.equal(
-    await delivery.submit({ text: '明天要去吉林卖西红柿，需要买机票。', wav }, randomUUID()),
-    null,
-  )
+  const clip = { text: '明天要去吉林卖西红柿，需要买机票。', wav, recordingId: randomUUID() }
+  assert.equal(await delivery.submit(clip, randomUUID()), null)
   const before = await one.state()
+  assert.equal(before.runs[0].recordingId, clip.recordingId)
   const restored = new Outbox(root, connection, warehouse.id, processing, client)
   assert.deepEqual(await restored.flush(), { sent: 1, pending: 0, expired: 0 })
+  // The same capture may also be retried by the owner's phone with a fresh request key.
+  const phone = await one.submit(clip, randomUUID())
+  assert.equal(phone.replay, true)
+  assert.equal(phone.id, before.runs[0].id)
   const after = await one.state()
   assert.equal(after.used, 1)
+  assert.equal(after.runs[0].source?.kind, 'atom')
   assert.deepEqual(
     after.runs.map((run) => run.id),
     [before.runs[0].id],

@@ -124,6 +124,11 @@ try {
   const wav = readFileSync('fixtures/audio/remember.wav').toString('base64')
   const voice = await send(a, path, { wav, text: '蓝鲸项目最终 5 套。' }, 0, randomUUID())
   assert.equal(voice.status, 202)
+  const legacy = await send(a2, path, { wav, text: '蓝鲸项目最终 5 套。' }, 1, randomUUID())
+  assert.equal(legacy.data.id, voice.data.id)
+  assert.equal(legacy.data.replay, true)
+  assert.equal((await state()).used, 1)
+  console.log('✓ 旧版未带录音编号，同账号当天重传相同录音和原话，仍只计 1 次')
   await drain()
   const lookup = async () => {
     const result = await post(randomUUID(), '蓝鲸项目最后几套？')
@@ -149,6 +154,52 @@ try {
   assert.equal((await send(a, stale + '/confirm', {})).status, 409)
   assert.equal((await state()).todos.length, 1)
   console.log('✓ 已放弃或已过期的提议不能执行')
+
+  const recordingId = randomUUID()
+  const recording = { recordingId, wav, text: '蓝鲸项目最终 5 套。' }
+  const before = (await state()).used
+  const retries = Array.from({ length: 24 }, () => randomUUID())
+  const replies = await Promise.all(
+    retries.map((k, i) => send(i % 2 ? a : a2, path, recording, i % 2, k)),
+  )
+  const original = replies.findIndex((r) => r.data.replay === false)
+  assert.ok(original >= 0)
+  const run = replies[original].data.id
+  assert.equal(replies.filter((r) => r.data.replay === false).length, 1)
+  assert.ok(replies.every((r) => r.status === 202 && r.data.id === run))
+  assert.equal((await state()).used, before + 1)
+  assert.equal((await state()).runs[0].recordingId, recordingId)
+  const replayKey = retries[(original + 1) % retries.length]
+  assert.equal((await post(replayKey, '不应接受已绑定的重试编号')).status, 409)
+  const conflict = async (body: object, k = randomUUID()) => (await send(a, path, body, 0, k)).status
+  assert.equal(await conflict({ ...recording, text: '更换原话' }), 409)
+  assert.equal(
+    await conflict({ ...recording, wav: readFileSync('fixtures/audio/direct.wav', 'base64') }),
+    409,
+  )
+  assert.equal(await conflict({ ...recording, recordingId: randomUUID() }, replayKey), 409)
+  assert.equal(await conflict({ text: '伪造录音', recordingId }), 400)
+  assert.equal(await conflict({ ...recording, recordingId: 'invalid' }), 400)
+  assert.equal((await state()).used, before + 1)
+  console.log('✓ 同一录音用 24 个不同请求编号并发提交 → 只建 1 单，改原话或音频返回 409')
+  const another = await send(b, path, recording, 1, replayKey)
+  assert.equal(another.status, 202)
+  assert.notEqual(another.data.id, run)
+  const imported = await send(a, path, { ...recording, recordingId: randomUUID() }, 0, randomUUID())
+  assert.equal(imported.status, 202)
+  assert.notEqual(imported.data.id, run)
+  assert.equal((await state()).used, before + 2)
+  await drain()
+  const audioRun = path + '/' + run
+  assert.equal((await send(a, audioRun + '/verify', {})).status, 200)
+  assert.equal((await send(a, audioRun + '/audio', undefined, 0, undefined, 'DELETE')).status, 200)
+  await pool.query('UPDATE nota_runs SET bill_day=bill_day-2 WHERE id=$1', [run])
+  const late = await send(a2, path, recording, 1, randomUUID())
+  assert.equal(late.status, 200)
+  assert.equal(late.data.id, run)
+  assert.equal((await send(a, audioRun)).data.audio, false)
+  assert.equal((await state()).used, before + 1)
+  console.log('✓ 不同账号、主动重新导入相互独立。录音删除后跨日重试不恢复音频、不扣新额度')
 } finally {
   await close()
 }

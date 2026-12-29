@@ -76,8 +76,13 @@ const bridgeRoutes = new Set([
 const params = z.object({ id: z.string().uuid() })
 const login = z.object({ id: z.string(), password: z.string().max(500) }).strict()
 const submit = z
-  .object({ text: z.string().trim().max(2000).default(''), wav: z.string().max(430000).optional() })
+  .object({
+    text: z.string().trim().max(2000).default(''),
+    wav: z.string().max(430000).optional(),
+    recordingId: z.string().uuid().toLowerCase().optional(),
+  })
   .strict()
+  .refine(({ recordingId, wav }) => !recordingId || !!wav)
 const empty = z.object({}).strict()
 const cookieName = 'nota_sid'
 export function createAPI(
@@ -293,7 +298,7 @@ export function createAPI(
     }
   })
   app.post('/api/nota/runs', async (req, reply) => {
-    const { text, wav } = submit.parse(req.body)
+    const { text, wav, recordingId } = submit.parse(req.body)
     // Text-only runs are trusted immediately. Hardware always requires a recording and review.
     const source = await identify(req, !!wav)
     const key = z.string().uuid().parse(req.headers['idempotency-key'])
@@ -303,7 +308,7 @@ export function createAPI(
     const mode = processing(engine)
     if (req.headers['x-nota-mode'] && req.headers['x-nota-mode'] !== mode)
       throw new HttpError(409, '处理模式已更改，请刷新或重连后重新核对')
-    const result = await admit(pool, source, key, text, audio, mode)
+    const result = await admit(pool, source, key, text, audio, mode, recordingId)
     return reply.code(['queued', 'running'].includes(result.state) ? 202 : 200).send(result)
   })
   app.get('/api/nota/runs/:id', async (req) =>

@@ -10,19 +10,19 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ApiError, type Connection, type NotaClient } from '@nota/client'
+import {
+  ApiError,
+  recordingExpired,
+  type Connection,
+  type NotaClient,
+  type Submission,
+} from '@nota/client'
 
-type Input = { text: string; wav: string }
+type Input = Submission & { text: string; wav: string }
 type Entry = { input: Input; key: string }
 
-const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' })
 const limit = 10
 const active = new Map<string, Promise<unknown>>()
-
-function expired(created: number) {
-  const now = Date.now()
-  return created > now || now - created >= 86_400_000 || day.format(created) !== day.format(now)
-}
 
 // Only a process that still owns an in-flight request may finish it. After a
 // crash, a new bridge can recover the file using the original request key.
@@ -96,7 +96,7 @@ export class Outbox {
         if (scope === this.scope) sending++
         continue
       }
-      if (expired(created)) {
+      if (recordingExpired(created)) {
         unlinkSync(path)
         if (scope === this.scope) removed++
       } else if (scope === this.scope) files.push({ name, path, created })
@@ -137,7 +137,7 @@ export class Outbox {
   submit(input: Input, key: string) {
     const created = Date.now()
     return this.serialize(async () => {
-      if (expired(created)) throw Error('录音已跨日，未提交，请重新确认时间')
+      if (recordingExpired(created)) throw Error('录音已跨日，未提交，请重新确认时间')
       const { files, sending } = this.scan()
       if (files.length + sending >= limit) throw Error('补传队列已满（10 条），请联网补传后重试')
       const name = [this.scope, created, randomBytes(12).toString('hex')].join('.')
@@ -154,7 +154,7 @@ export class Outbox {
       const { files, removed, sending } = this.scan()
       const result = { sent: 0, pending: files.length + sending, expired: removed }
       for (const file of files) {
-        if (expired(file.created)) {
+        if (recordingExpired(file.created)) {
           unlinkSync(file.path)
           result.expired++
         } else {

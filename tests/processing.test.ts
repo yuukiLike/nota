@@ -48,12 +48,12 @@ test('录音转写遵循提交时的模式，切换到云端不会重新发送�
   })
   const cookie = String(login.headers['set-cookie']).split(';')[0]
   const wav = readFileSync('fixtures/audio/direct.wav').toString('base64')
-  const submit = (mode = 'offline/local', text = '') =>
+  const submit = (mode = 'offline/local', text = '', recordingId?: string) =>
     api.inject({
       method: 'POST',
       url: '/api/nota/runs',
       headers: { cookie, 'x-nota-mode': mode, 'idempotency-key': randomUUID() },
-      payload: { wav, text },
+      payload: { wav, text, recordingId },
     })
   const state = async () => (await api.inject({ url: '/api/state', headers: { cookie } })).json()
   const preview = await api.inject({
@@ -73,12 +73,24 @@ test('录音转写遵循提交时的模式，切换到云端不会重新发送�
   assert.match(run.input, /电池/)
   assert.equal(run.verified, false)
   assert.equal(run.proposal, 'pending')
+  // The legacy upload has no recording UUID. A lost receipt after ASR
+  // must still match the original, empty transcript rather than run.input.
+  const replay = await submit()
+  assert.equal(replay.statusCode, 200)
+  assert.equal(replay.json().id, run.id)
+  assert.equal(replay.json().replay, true)
+  assert.equal((await state()).used, 1)
   await submit('offline/local', '这句是手填的')
   await step(pool, local)
   assert.equal(calls, 1)
-  await submit()
+  // Importing the same sample again is a new capture, not a retry.
+  const imported = await submit('offline/local', '', randomUUID())
+  assert.equal(imported.statusCode, 202)
+  assert.notEqual(imported.json().id, run.id)
+  assert.equal((await state()).used, 3)
   await step(pool, { ...local, live: true, localAsr: false })
   const final = await state()
+  assert.equal(final.runs[0].id, imported.json().id)
   assert.equal(calls, 1)
   assert.equal(final.used, 2)
   assert.equal(final.runs[0].state, 'failed')

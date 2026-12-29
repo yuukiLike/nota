@@ -14,6 +14,7 @@ import * as SecureStore from 'expo-secure-store'
 import { ApiError, NotaClient, pair, serverUrl, type Connection } from '@nota/client'
 import Notebook from './Notebook'
 import { reminders } from './notifications'
+import { recordings } from './recordingStorage'
 import { Brand, Button, ErrorText, ui } from './ui'
 
 const key = 'nota.mobile.connection.v1'
@@ -41,6 +42,7 @@ function Connect({ onPaired, notice }: { onPaired: (connection: Connection) => v
       )
       setCode('')
       try {
+        await recordings.clear()
         await SecureStore.setItemAsync(key, JSON.stringify(connection), storage)
       } catch {
         await new NotaClient(connection).disconnect().catch(() => {})
@@ -139,6 +141,11 @@ export default function App() {
   async function forget(message: string) {
     setSession(undefined)
     const notices = [message]
+    try {
+      await recordings.clear()
+    } catch {
+      notices.push('未能完全清除本机待重试录音。')
+    }
     try {
       await reminders?.clear()
     } catch {

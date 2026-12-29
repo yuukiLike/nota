@@ -13,6 +13,48 @@ export class HttpError extends Error {
 export const digest = (s: string | Buffer) => createHash('sha256').update(s).digest('hex')
 const today = "(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date"
 
+// Called with the account row locked. A replay must work even at 10/10,
+// after midnight, and after a worker has replaced the empty input with ASR text.
+async function findReplay(
+  c: PoolClient,
+  owner: string,
+  key: string,
+  fingerprint: string,
+  hasAudio: boolean,
+  recordingId?: string,
+) {
+  const fields = 'SELECT id,state,fingerprint,recording_id FROM nota_runs WHERE owner=$1 AND '
+  const request = await c.query(
+    fields +
+      `(request_key=$2 OR id=(SELECT run FROM nota_request_aliases WHERE owner=$1 AND request_key=$2))`,
+    [owner, key],
+  )
+  let prior = request.rows[0]
+  if (!prior && hasAudio) {
+    // Legacy clients have no capture UUID. Limit content matching to their
+    // identical, nonfailed uploads on the same billing day.
+    const recording = recordingId
+      ? await c.query(fields + 'recording_id=$2', [owner, recordingId])
+      : await c.query(
+          fields +
+            `recording_id IS NULL AND fingerprint=$2 AND bill_day=${today}
+          AND state<>'failed' ORDER BY serial LIMIT 1`,
+          [owner, fingerprint],
+        )
+    prior = recording.rows[0]
+  }
+  if (!prior) return
+  if (prior.fingerprint !== fingerprint || (recordingId && prior.recording_id !== recordingId))
+    throw new HttpError(409, '同一提交或录音编号的内容不一致，请先核对已有记录')
+  if (!request.rowCount)
+    await c.query('INSERT INTO nota_request_aliases(owner,request_key,run) VALUES($1,$2,$3)', [
+      owner,
+      key,
+      prior.id,
+    ])
+  return { id: prior.id, state: prior.state, replay: true }
+}
+
 export async function admit(
   pool: Pool,
   source: Identity,
@@ -20,28 +62,21 @@ export async function admit(
   input: string,
   audio: Buffer | undefined,
   processing: string,
+  recordingId?: string,
 ) {
   const { owner } = source
   const fingerprint = digest(JSON.stringify([input, audio?.toString('base64')]))
   return transaction(pool, async (c) => {
     // At READ COMMITTED the statement after this lock sees the previous owner's commit.
     const account = await c.query('SELECT studio FROM nota_accounts WHERE id=$1 FOR UPDATE', [owner])
-    const prior = (
-      await c.query('SELECT id,fingerprint,state FROM nota_runs WHERE owner=$1 AND request_key=$2', [
-        owner,
-        key,
-      ])
-    ).rows[0]
-    if (prior) {
-      if (prior.fingerprint !== fingerprint) throw new HttpError(409, '同一提交编号的内容不一致')
-      return { id: prior.id, state: prior.state, replay: true }
-    }
+    const prior = await findReplay(c, owner, key, fingerprint, !!audio, recordingId)
+    if (prior) return prior
     const result = await c.query(
       'WITH billing AS (SELECT ' +
         today +
         ' AS day) ' +
-        'INSERT INTO nota_runs(owner,request_key,fingerprint,bill_day,slot,input,audio,verified,processing,agent,device_id,source_kind) ' +
-        'SELECT $1,$2,$3,day,n,$4,$5,$6,$7,$8,$9,$10 FROM billing,generate_series(1,10) AS s(n) ' +
+        'INSERT INTO nota_runs(owner,request_key,fingerprint,bill_day,slot,input,audio,verified,processing,agent,device_id,source_kind,recording_id) ' +
+        'SELECT $1,$2,$3,day,n,$4,$5,$6,$7,$8,$9,$10,$11 FROM billing,generate_series(1,10) AS s(n) ' +
         "WHERE NOT EXISTS (SELECT FROM nota_runs WHERE owner=$1 AND bill_day=day AND slot=n AND state<>'failed') " +
         'ORDER BY n LIMIT 1 RETURNING id,state',
       [
@@ -55,6 +90,7 @@ export async function admit(
         selectedAgent(account.rows[0].studio),
         source.id,
         source.kind,
+        recordingId,
       ],
     )
     if (!result.rowCount) throw new HttpError(429, '今日 10 次已用完，上海时间零点恢复')
@@ -71,7 +107,7 @@ const citations = `(SELECT json_object_agg(cited.id, device.label)
   JOIN nota_runs cited ON cited.id=(ref->>'id')::uuid AND cited.owner=r.owner
   JOIN nota_device_sources device ON device.id=cited.device_id AND device.owner=r.owner
   ) AS citation_labels`
-const fields = `r.id,r.input,r.created,r.state,r.result,r.failure,r.verified,r.audio IS NOT NULL AS audio,
+const fields = `r.id,r.recording_id AS "recordingId",r.input,r.created,r.state,r.result,r.failure,r.verified,r.audio IS NOT NULL AS audio,
   r.expires,r.agent->>'name' AS agent_name,${source},${citations},
   CASE WHEN r.proposal='pending' AND r.expires<=clock_timestamp() THEN 'expired' ELSE r.proposal END AS proposal`
 export async function getRun(pool: Pool, owner: string, id: string) {

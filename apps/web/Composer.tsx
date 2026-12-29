@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Headphones, Send, FileAudio2, Mic, Square, X, LoaderCircle, Smartphone } from 'lucide-react'
-import { message, request, Modal } from '@nota/ui'
+import { Failure, message, request, Modal } from '@nota/ui'
 import { Proofread } from '@nota/ui/proofread'
 import { useRecorder } from './useRecorder.ts'
 import { normalize } from '@nota/ui/audio'
+
+type Clip = { wav: string; recordingId?: string }
+type Retry = { body: string; key: string; processing?: string }
 
 type Props = {
   openDevices: () => void
@@ -32,26 +35,60 @@ export default function Composer({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [original, setOriginal] = useState<{ text: string; receipt: string }>()
-  const [wav, setWav] = useState<string>()
+  const [clip, setClip] = useState<Clip>()
+  const wav = clip?.wav
   const corrected = wav && original && draft.trim() && draft.trim() !== original.text.trim()
   const cacheKey = 'nota-retry-' + owner
-  const previous = useRef<{ body: string; key: string } | null>(
-    JSON.parse(sessionStorage.getItem(cacheKey) || 'null'),
-  )
+  const [retry, setRetry] = useState<Retry>()
+  const modeChanged = retry?.processing !== undefined && retry.processing !== processing
+  const active = useRef(true)
   useEffect(() => {
-    if (previous.current) {
-      const body = JSON.parse(previous.current.body)
-      setWav(body.wav)
-      setDraft(body.text)
-      setError('上次提交未收到回执，重试将沿用原编号。')
+    active.current = true
+    try {
+      const stored = sessionStorage.getItem(cacheKey)
+      if (stored) {
+        const saved: Retry = JSON.parse(stored)
+        const { text, wav, recordingId } = JSON.parse(saved.body)
+        if (
+          typeof saved.key !== 'string' ||
+          typeof text !== 'string' ||
+          (wav !== undefined && typeof wav !== 'string') ||
+          (recordingId !== undefined && (!wav || typeof recordingId !== 'string'))
+        )
+          throw Error('无效的提交记录')
+        // Older submissions had only an idempotency key. Never invent a new
+        // recording identity when recovering one of those requests.
+        setRetry(saved)
+        setClip(wav ? { wav, recordingId } : undefined)
+        setDraft(text)
+        if (!saved.processing || saved.processing === processing)
+          setError('上次提交未收到回执，原样重试将沿用原编号。')
+      }
+    } catch {
+      setError('未能恢复上次提交，请先核对最近对话。')
     }
-  }, [])
+    return () => {
+      active.current = false
+    }
+  }, [cacheKey])
+
+  function storeRetry(entry?: Retry) {
+    if (entry) sessionStorage.setItem(cacheKey, JSON.stringify(entry))
+    else sessionStorage.removeItem(cacheKey)
+    setRetry(entry)
+  }
+  function replaceClip(wav?: string) {
+    if (!active.current) return
+    if (retry) storeRetry()
+    setClip(wav ? { wav, recordingId: crypto.randomUUID() } : undefined)
+    setOriginal(undefined)
+    setError('')
+  }
   async function load(blob: Blob) {
     setBusy(true)
     setError('')
     try {
-      setWav(await normalize(blob))
-      setOriginal(undefined)
+      replaceClip(await normalize(blob))
     } catch (e) {
       setError(e instanceof DOMException ? '无法读取音频，请尝试其他格式' : message(e))
     } finally {
@@ -63,10 +100,12 @@ export default function Composer({
     setBusy(true)
     setError('')
     try {
-      const clip = await request<{ text: string; wav: string }>('examples/' + name)
-      setOriginal(undefined)
-      setWav(clip.wav)
-      setDraft(asr ? '' : clip.text)
+      const sample = await request<{ text: string; wav: string }>('examples/' + name, undefined, {
+        headers: { 'X-Nota-Account': encodeURIComponent(owner) },
+      })
+      if (!active.current) return
+      replaceClip(sample.wav)
+      setDraft(asr ? '' : sample.text)
       setExamples(false)
     } catch (e) {
       setError(message(e))
@@ -76,7 +115,7 @@ export default function Composer({
     }
   }
   async function preview() {
-    if (!localAsr || !wav || draft.trim() || busy) return
+    if (!localAsr || !wav || draft.trim() || busy || modeChanged) return
     setError('')
     setBusy(true)
     try {
@@ -85,6 +124,7 @@ export default function Composer({
         { wav },
         { headers: { 'X-Nota-Account': encodeURIComponent(owner) } },
       )
+      if (!active.current) return
       setOriginal(result)
       setDraft(result.text)
     } catch (e) {
@@ -93,16 +133,17 @@ export default function Composer({
       setBusy(false)
     }
   }
+  // The server can acknowledge a replay even with no daily slots left.
+  const cannotSend = pending || busy || recording || modeChanged || (!draft.trim() && !(wav && asr))
   async function submit() {
-    if (pending || busy || recording || (!draft.trim() && !(wav && asr))) return
-    const payload = { text: draft.trim(), wav }
+    if (cannotSend) return
+    const payload = { text: draft.trim(), ...clip }
     const body = JSON.stringify(payload)
-    const key = previous.current?.body === body ? previous.current.key : crypto.randomUUID()
-    previous.current = { body, key }
+    const key = retry?.body === body ? retry.key : crypto.randomUUID()
     setBusy(true)
     setError('')
     try {
-      sessionStorage.setItem(cacheKey, JSON.stringify(previous.current))
+      storeRetry({ body, key, processing })
       const run = await request<{ id: string; replay: boolean }>('nota/runs', payload, {
         headers: {
           'Idempotency-Key': key,
@@ -110,8 +151,8 @@ export default function Composer({
           'X-Nota-Account': encodeURIComponent(owner),
         },
       })
-      previous.current = null
-      sessionStorage.removeItem(cacheKey)
+      if (!active.current) return
+      storeRetry()
       // Only analyze submitted local transcriptions. A failed suggestion
       // must never resubmit a note or consume another slot.
       if (corrected && !run.replay) {
@@ -124,10 +165,12 @@ export default function Composer({
         ).catch(() => setError('对话已提交，本次用词修正未能分析。'))
       }
       setOriginal(undefined)
-      setWav(undefined)
+      setClip(undefined)
       setDraft('')
       onSent()
     } catch (e) {
+      // A rejected edit must not overwrite the original unacknowledged submission.
+      if (active.current && retry && e instanceof Failure && e.status === 409) storeRetry(retry)
       setError(message(e))
     } finally {
       setBusy(false)
@@ -169,10 +212,7 @@ export default function Composer({
               <button
                 className="icon"
                 disabled={busy}
-                onClick={() => {
-                  setWav(undefined)
-                  setOriginal(undefined)
-                }}
+                onClick={() => replaceClip()}
                 aria-label="移除录音"
               >
                 <X />
@@ -189,7 +229,7 @@ export default function Composer({
             {localAsr && (
               <div className="row wrap">
                 {!draft.trim() && (
-                  <button className="soft good" disabled={busy} onClick={preview}>
+                  <button className="soft good" disabled={busy || modeChanged} onClick={preview}>
                     试转写 · 不扣次
                   </button>
                 )}
@@ -251,11 +291,7 @@ export default function Composer({
           </div>
           <div className="row">
             <small className="desktop">{draft.length > 1750 ? draft.length + ' / 2000' : '⌘ ↵'}</small>
-            <button
-              className="primary send"
-              disabled={pending || recording || busy || (!draft.trim() && !(wav && asr))}
-              onClick={submit}
-            >
+            <button className="primary send" disabled={cannotSend} onClick={submit}>
               {busy ? <LoaderCircle className="spin" /> : <Send />}
               {wav && !draft.trim() && asr ? '转写' : '提交'}
             </button>
@@ -296,6 +332,20 @@ export default function Composer({
             <small>先提交第一段并核对原话，再选第三段，可以验证引用和待办数量。</small>
           </div>
         </Modal>
+      )}
+      {modeChanged && (
+        <div className="error row spread wrap" role="alert">
+          处理模式已变更，请切回原模式并刷新后再试。
+          <button
+            className="soft"
+            onClick={() => {
+              replaceClip()
+              setDraft('')
+            }}
+          >
+            丢弃草稿
+          </button>
+        </div>
       )}
       {error && (
         <p className="error" role="alert">

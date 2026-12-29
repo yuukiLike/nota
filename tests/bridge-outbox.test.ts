@@ -13,7 +13,7 @@ import { Outbox } from '../apps/bridge/outbox.ts'
 const connection = { url: 'http://127.0.0.1:3000', owner: 'alice', token: 'a'.repeat(64) }
 const board = 'b'.repeat(32)
 const mode = 'local-only'
-const input = { text: '明天去东街送西红柿', wav: 'c2FtcGxlLWF1ZGlv' }
+const input = { text: '明天去东街送西红柿', wav: 'c2FtcGxlLWF1ZGlv', recordingId: randomUUID() }
 const saved = { id: randomUUID(), state: 'queued' as const, replay: false }
 
 function storage(t: TestContext) {
