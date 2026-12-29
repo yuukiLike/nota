@@ -144,14 +144,14 @@ export default function Inspector({
             })}
           </div>
           {words && !agent.tools.includes('search_vocabulary') && (
-            <p className="sub">已暂停词库校对和候选提取，仍可手动维护词条。</p>
+            <p className="sub">已暂停校对和候选提取。</p>
           )}
           {words ? (
             <>
               <div className="row spread st-role">
                 <span>本机规则</span>
                 <a className="good row" href="#vocabulary">
-                  管理词库 <ChevronRight />
+                  查看候选 <ChevronRight />
                 </a>
               </div>
               <div className="st-policy">

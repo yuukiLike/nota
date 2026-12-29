@@ -1,29 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool, PoolClient } from 'pg'
+import { timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
-import { categories, vocabularyAgent, type Word, type Workspace } from '../../packages/agent/catalog.ts'
-import { runVocabulary, spellings, suggestions } from '../../packages/agent/vocabulary.ts'
+import { vocabularyAgent, type Word, type Workspace } from '../../packages/agent/catalog.ts'
+import { runVocabulary, suggestions } from '../../packages/agent/vocabulary.ts'
 import { HttpError } from './ledger.ts'
 import { transaction } from './postgres.ts'
 import { withVocabulary } from './profile.ts'
 
-const spelling = z
-  .string()
-  .trim()
-  .min(1)
-  .max(64)
-  .regex(/^[^\p{C}]+$/u)
-const fields = z
-  .object({
-    term: spelling,
-    aliases: z.array(spelling).max(12),
-    category: z.enum(categories),
-    context: z.string().trim().max(160),
-  })
-  .strict()
 const identity = z.object({ id: z.string().uuid() }).strict()
 const revision = z.number().int().positive()
-const text = z.string().trim().min(1).max(2000)
 const columns = 'id,term,aliases,category,context,source,confirmed,revision,updated'
 
 async function list(db: PoolClient | Pool, owner: string): Promise<Word[]> {
@@ -44,8 +30,9 @@ export function registerVocabulary(
   app: FastifyInstance,
   pool: Pool,
   browser: (req: FastifyRequest) => Promise<string>,
+  previewReceipt: (owner: string, audio: Buffer, original: string) => string,
 ) {
-  // Serialize spellings and aliases per account, including concurrent approvals and edits.
+  // Serialize spellings and aliases per account, including concurrent approvals and extractions.
   const change = async <T>(
     req: FastifyRequest,
     fn: (db: PoolClient, owner: string, studio: Workspace | null) => Promise<T>,
@@ -58,10 +45,28 @@ export function registerVocabulary(
   }
   app.get('/api/vocabulary', async (req) => list(pool, await browser(req)))
   app.post('/api/vocabulary/analyze', async (req) => {
-    const { before, after } = z.object({ before: text, after: text }).strict().parse(req.body)
+    const { id, original, receipt } = identity
+      .extend({
+        original: z.string().min(1).max(2000),
+        receipt: z.string().regex(/^[0-9a-f]{64}$/),
+      })
+      .parse(req.body)
     return change(req, async (db, owner, studio) => {
+      // The corrected text must come from the same account's submitted recording.
+      // Verify the local preview without persisting a second transcript.
+      const {
+        rows: [run],
+      } = await db.query(
+        "SELECT audio,input FROM nota_runs WHERE owner=$1 AND id=$2 AND audio IS NOT NULL AND processing IN ('offline/local','live/local')",
+        [owner, id],
+      )
+      if (
+        !run ||
+        !timingSafeEqual(Buffer.from(receipt), Buffer.from(previewReceipt(owner, run.audio, original)))
+      )
+        throw new HttpError(409, '找不到匹配的转写记录')
       const agent = settings(studio)
-      const result = await runVocabulary(agent, before, after, () => list(db, owner))
+      const result = await runVocabulary(agent, original, run.input, () => list(db, owner))
       // Save only the proposed fragments. The source sentence stays out of the vocabulary.
       for (const pair of result.candidates) {
         await db.query(
@@ -84,34 +89,19 @@ export function registerVocabulary(
     return suggestions(await list(pool, owner), input)
   })
 
-  const save = (req: FastifyRequest, update: boolean) =>
+  // Approval is deliberately limited to the exact correction that was proposed.
+  app.post('/api/vocabulary/:id/confirm', (req) =>
     change(req, async (db, owner) => {
-      const id = update ? identity.parse(req.params).id : undefined
-      const entry = fields.extend({ revision: update ? revision : z.undefined() }).parse(req.body)
-      const { term, aliases, category, context } = entry
-      const keys = spellings(entry)
-      if (new Set(keys).size !== keys.length) throw new HttpError(400, '规范词和别名不能重复')
-      const existing = await list(db, owner)
-      if (existing.some((w) => w.id !== id && spellings(w).some((key) => keys.includes(key))))
-        throw new HttpError(409, '规范词或别名已占用，请检查已有词条和待确认项')
-      const values = [owner, term, aliases, category, context]
-      if (!id) {
-        await db.query(
-          "INSERT INTO nota_vocabulary(owner,term,aliases,category,context,source,confirmed) VALUES ($1,$2,$3,$4,$5,'manual',true)",
-          values,
-        )
-      } else {
-        // A deliberate confirmation in the review form is required for pending words.
-        const saved = await db.query(
-          'UPDATE nota_vocabulary SET term=$2,aliases=$3,category=$4,context=$5,confirmed=true,revision=revision+1,updated=clock_timestamp() WHERE owner=$1 AND id=$6 AND revision=$7',
-          [...values, id, entry.revision],
-        )
-        if (!saved.rowCount) throw new HttpError(409, '词条已变更，请刷新后重试')
-      }
+      const { id } = identity.parse(req.params)
+      const body = z.object({ revision }).strict().parse(req.body)
+      const saved = await db.query(
+        "UPDATE nota_vocabulary SET confirmed=true,revision=revision+1,updated=clock_timestamp() WHERE owner=$1 AND id=$2 AND revision=$3 AND NOT confirmed AND source='correction'",
+        [owner, id, body.revision],
+      )
+      if (!saved.rowCount) throw new HttpError(409, '候选已变更，请刷新后重试')
       return list(db, owner)
-    })
-  app.post('/api/vocabulary', (req) => save(req, false))
-  app.put('/api/vocabulary/:id', (req) => save(req, true))
+    }),
+  )
   app.delete('/api/vocabulary/:id', (req) =>
     change(req, async (db, owner) => {
       const { id } = identity.parse(req.params)

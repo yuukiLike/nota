@@ -36,9 +36,6 @@
   max-width: 1040px;
   margin: 0 auto 20px;
 }
-.lex-heading {
-  gap: 14px;
-}
 .lex-paper {
   overflow: hidden;
 }
@@ -53,7 +50,7 @@
 }
 .lex-toolbar button[aria-pressed='true'] {
   background: var(--light);
-  color: var(--green);
+  color: var(--accent);
   font-weight: 600;
 }
 .lex-empty {
@@ -73,15 +70,15 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  color: #82948c;
+  color: var(--muted);
   padding: 10px 0 24px;
 }
 .lex-art span {
-  border: 1px solid #dce4de;
+  border: 1px solid var(--gray);
   border-radius: 12px;
   padding: 10px 20px;
-  background: #fbfcfb;
-  box-shadow: 0 5px 10px #1c372c08;
+  background: var(--paper);
+  box-shadow: 0 5px 10px #1b2b4809;
   font-size: 17px;
   letter-spacing: 0.05em;
 }
@@ -90,7 +87,7 @@
   align-items: center;
   gap: 8px;
   transform: rotate(-4deg);
-  color: var(--green);
+  color: var(--accent);
   background: var(--light);
   font-weight: 630;
   letter-spacing: 0;
@@ -128,42 +125,6 @@
   flex: 1;
   min-width: min(200px, 100%);
 }
-.lex-form label {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-}
-.lex-form label input,
-.lex-form label select {
-  width: 100%;
-}
-.lex-cols {
-  display: grid;
-  grid-template-columns: 1fr 100px;
-  gap: 14px;
-}
-.lex-form small {
-  margin-top: -9px;
-}
-.lex-suggestions {
-  font-size: 13px;
-}
-.lex-apply {
-  background: var(--light);
-  color: var(--green);
-  padding: 6px 12px;
-  border-radius: 7px;
-  overflow-wrap: anywhere;
-}
-.composer .lex-actions {
-  border-top: 0;
-  padding: 0 0 9px 0;
-  gap: 4px;
-}
-.composer .lex-actions button {
-  font-size: 13px;
-}
 @media (max-width: 750px) {
   .lex-toolbar {
     padding: 13px;
@@ -180,9 +141,6 @@
   }
   .lex-toolbar .st-query input {
     width: 100%;
-  }
-  .lex-heading h2 {
-    display: none;
   }
   .lex-empty {
     padding: 45px 18px;

@@ -10,7 +10,7 @@ export class HttpError extends Error {
     this.status = status
   }
 }
-export const digest = (s: string) => createHash('sha256').update(s).digest('hex')
+export const digest = (s: string | Buffer) => createHash('sha256').update(s).digest('hex')
 const today = "(clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date"
 
 export async function admit(
@@ -59,6 +59,34 @@ export async function getRun(pool: Pool, owner: string, id: string) {
   if (!row) throw new HttpError(404, '找不到记录')
   return row
 }
+
+// Page by the last visible run, so new arrivals cannot displace older results.
+export async function historyPage(
+  pool: Pool,
+  owner: string,
+  query: string,
+  filter: 'all' | 'starred' | 'pending' | 'audio',
+  before?: string,
+) {
+  const conditions = {
+    all: 'true',
+    starred: 'starred',
+    audio: 'audio IS NOT NULL',
+    pending: "state='ready' AND (NOT verified OR (proposal='pending' AND expires>clock_timestamp()))",
+  }
+  const { rows } = await pool.query(
+    `SELECT ${fields},starred FROM nota_runs
+     WHERE owner=$1 AND ${conditions[filter]}
+       AND ($2::uuid IS NULL OR serial < (SELECT serial FROM nota_runs WHERE owner=$1 AND id=$2))
+       AND ($3::text='' OR strpos(lower(input), lower($3))>0
+            OR strpos(lower(result->>'summary'), lower($3))>0
+            OR strpos(lower(result->'proposal'->>'title'), lower($3))>0)
+     ORDER BY serial DESC LIMIT 21`,
+    [owner, before, query],
+  )
+  return { items: rows.slice(0, 20), more: rows.length > 20 }
+}
+
 export async function state(pool: Pool, owner: string) {
   const [count, runs, todos] = await Promise.all([
     pool.query(

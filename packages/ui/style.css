@@ -1,15 +1,15 @@
 :root {
   font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  color: #203731;
-  background: #f8f9f6;
-  --ink: #203731;
-  --secondary: #52655e;
-  --muted: #71817b;
-  --gray: #e1e7e1;
-  --line: #e9ede8;
+  color: #13223e;
+  background: #f3f6fc;
+  --ink: #13223e;
+  --secondary: #485a78;
+  --muted: #647490;
+  --gray: #d5deec;
+  --line: #dde4f0;
   --paper: #fff;
-  --green: #176657;
-  --light: #e6f2ec;
+  --accent: #215aeb;
+  --light: #edf3ff;
   --rust: #b85835;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
@@ -85,7 +85,7 @@ button:disabled {
   opacity: 0.48;
 }
 button:hover:not(:disabled) {
-  color: var(--green);
+  color: var(--accent);
 }
 button svg,
 .row svg {
@@ -98,7 +98,7 @@ a {
   text-decoration: none;
 }
 :focus-visible {
-  outline: 3px solid #80b3a5;
+  outline: 3px solid #86afff;
   outline-offset: 3px;
 }
 input,
@@ -112,7 +112,7 @@ select {
   font-size: 14px;
 }
 input[type='checkbox'] {
-  accent-color: var(--green);
+  accent-color: var(--accent);
   width: 16px;
   height: 16px;
   margin: 0;
@@ -123,7 +123,7 @@ textarea {
   line-height: 1.65;
 }
 ::placeholder {
-  color: #96a29c;
+  color: #828da4;
 }
 .row {
   display: flex;
@@ -151,7 +151,7 @@ textarea {
   font-size: 13px;
 }
 .good {
-  color: var(--green);
+  color: var(--accent);
 }
 .bad {
   color: #b04430;
@@ -166,21 +166,21 @@ button.secondary {
   padding: 0 17px;
 }
 button.primary {
-  background: var(--green);
+  background: var(--accent);
   color: white;
-  box-shadow: 0 1px 3px #12483d14;
+  box-shadow: 0 1px 3px #2056ed20;
 }
 button.primary:hover:not(:disabled) {
   color: white;
-  background: #0f5044;
+  background: #1048d6;
 }
 button.secondary {
-  border: 1px solid #dbe2dc;
+  border: 1px solid var(--gray);
   background: #fff;
-  box-shadow: 0 1px 2px #223b3206;
+  box-shadow: 0 1px 2px #223d7308;
 }
 button.secondary:hover:not(:disabled) {
-  background: #f3f8f5;
+  background: var(--light);
 }
 button.icon {
   height: 34px;
@@ -191,8 +191,8 @@ button.icon {
 }
 button.icon:hover:not(:disabled),
 button.soft:hover:not(:disabled) {
-  background: #eaf1ec;
-  color: var(--green);
+  background: var(--light);
+  color: var(--accent);
 }
 button.soft {
   padding: 6px 9px;
@@ -202,7 +202,7 @@ button.soft {
 }
 header {
   border-bottom: 1px solid var(--gray);
-  background: #fffefa;
+  background: #ffffff;
 }
 .top {
   height: 72px;
@@ -220,7 +220,7 @@ header {
   font-size: 25px;
   font-weight: 730;
   letter-spacing: -1.15px;
-  color: #152f28;
+  color: var(--ink);
   line-height: 1;
 }
 .brand b {
@@ -228,7 +228,7 @@ header {
   letter-spacing: -0.2px;
   font-weight: 600;
   background: var(--light);
-  color: var(--green);
+  color: var(--accent);
   padding: 5px 8px;
   border-radius: 7px;
   margin-left: -1px;
@@ -241,7 +241,7 @@ main {
   background: var(--paper);
   border: 1px solid var(--gray);
   border-radius: 17px;
-  box-shadow: 0 2px 3px #19332103;
+  box-shadow: 0 2px 3px #25365507;
 }
 .tag {
   display: inline-flex;
@@ -249,15 +249,15 @@ main {
   gap: 5px;
   border-radius: 6px;
   font-size: 12px;
-  background: #eef1ee;
-  color: #566860;
+  background: #eff3fa;
+  color: var(--secondary);
   padding: 3px 7px;
   font-weight: 500;
   white-space: nowrap;
 }
 .tag.ok {
   background: var(--light);
-  color: var(--green);
+  color: var(--accent);
 }
 .tag.warm {
   background: #fff0e4;
@@ -278,10 +278,10 @@ dialog {
   max-height: 89dvh;
   padding: 0;
   color: var(--ink);
-  box-shadow: 0 18px 64px #162d2230;
+  box-shadow: 0 18px 64px #162d5a38;
 }
 dialog::backdrop {
-  background: #122a2440;
+  background: #0e204459;
   backdrop-filter: blur(3px);
 }
 body:has(dialog[open]) {
@@ -314,7 +314,7 @@ body:has(dialog[open]) {
 .loading {
   margin: 18vh auto;
   text-align: center;
-  color: var(--green);
+  color: var(--accent);
 }
 audio {
   max-width: 100%;

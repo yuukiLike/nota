@@ -101,7 +101,7 @@ const Context = z.object({ tools: z.array(z.string()), readWords: z.custom<ReadW
 const vocabulary = new StateGraph({ state: State, context: Context })
   .addNode('extract', ({ before, after }, { context }) => {
     const pairs = replacements(before, after)
-    if (!pairs.length) return { summary: '未发现明确的名称纠错。其他词语可以手动添加。' }
+    if (!pairs.length) return { summary: '未发现明确的名称纠错。' }
     if (!context!.tools.includes('search_vocabulary'))
       return { summary: '查询词库权限已关闭，无法查重。' }
     return { pairs }
@@ -110,7 +110,7 @@ const vocabulary = new StateGraph({ state: State, context: Context })
     const { readWords, tools } = context!
     const { available, events } = searchVocabulary(pairs, await readWords())
     const result = { calls: 1, events }
-    if (!available.length) return { ...result, summary: '词或别名已存在，可编辑原词条。' }
+    if (!available.length) return { ...result, summary: '已识别过这些名称，无需重复提议。' }
     if (!tools.includes('propose_word')) return { ...result, summary: '提议新词权限已关闭。' }
     return { ...result, pairs: available }
   })

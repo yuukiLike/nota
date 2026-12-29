@@ -12,23 +12,9 @@ nav button {
   padding: 0 5px;
   gap: 8px;
 }
-nav button.active {
-  color: var(--green);
-  font-weight: 620;
-}
-nav button.active:after {
-  content: '';
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  right: 0;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--green);
-}
 nav button span {
   background: var(--light);
-  color: var(--green);
+  color: var(--accent);
   line-height: 20px;
   min-width: 20px;
   border-radius: 6px;
@@ -45,8 +31,8 @@ nav button span {
   width: 14px;
 }
 .avatar {
-  background: #e1ede4;
-  color: #256650;
+  background: #e7efff;
+  color: var(--accent);
   display: grid;
   place-items: center;
   width: 34px;
@@ -54,78 +40,16 @@ nav button span {
   border-radius: 50%;
   font-weight: 600;
 }
-.notebook {
-  width: min(820px, 90%);
-}
-.hero {
-  display: flex;
-  align-items: center;
-  position: relative;
-  margin-top: 30px;
-  min-height: 142px;
-}
-.date {
-  color: var(--secondary);
-  font-size: 14px;
-  letter-spacing: 0.025em;
-  margin-bottom: 8px;
-}
-.hero h1 {
-  font-size: 36px;
-  letter-spacing: -1px;
-  font-weight: 660;
-}
-.landscape {
-  width: 57%;
-  position: absolute;
-  bottom: -2px;
-  right: 2%;
-  z-index: -1;
-  max-height: 154px;
-}
-.composer {
-  padding: 22px 24px 16px;
-  border-color: #d6e2da;
-  border-radius: 19px;
-  box-shadow:
-    0 4px 11px #20372b04,
-    0 10px 32px #28493208;
-}
-.composer:focus-within {
-  border-color: #9ebfb0;
-  box-shadow:
-    0 0 0 3px #4a89690b,
-    0 10px 32px #28493208;
-}
-.composer textarea {
-  outline: none;
-  border: 0;
-  resize: none;
-  display: block;
-  height: 118px;
-  padding: 0;
-  color: var(--ink);
-  font-size: 17px;
-  line-height: 1.7;
-}
-.composer > .row {
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
 .send {
   gap: 6px;
   min-width: 90px;
-}
-button.send:disabled {
-  background: #498777;
-  opacity: 0.83;
 }
 .send svg {
   stroke-width: 2.3;
 }
 .record {
-  background: #ecf4ef;
-  color: #1a6955;
+  background: var(--light);
+  color: var(--accent);
   gap: 7px;
   padding: 9px 15px;
   border-radius: 10px;
@@ -133,7 +57,7 @@ button.send:disabled {
   font-weight: 550;
 }
 .record:hover {
-  background: #e1efe8;
+  background: #ffe197;
 }
 .record.on {
   background: #ffebe4;
@@ -166,11 +90,11 @@ button.send:disabled {
 .meter i {
   width: 4px;
   height: 11px;
-  background: #78a896;
+  background: var(--ink);
   border-radius: 2px;
 }
 .meter i.used {
-  background: #d8e2db;
+  background: var(--gray);
 }
 .section-top,
 .examples h2 {
@@ -192,7 +116,7 @@ button.send:disabled {
 }
 .example:hover,
 .todo:hover {
-  background: #f8fbf8;
+  background: #fff9e9;
 }
 .example:first-child,
 .todo:first-child {
@@ -218,7 +142,7 @@ button.send:disabled {
   min-width: 0;
 }
 .copy > span {
-  color: #687a72;
+  color: var(--secondary);
   font-size: 14px;
 }
 .tile {
@@ -228,24 +152,16 @@ button.send:disabled {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  color: #286b58;
-  background: #e9f3ed;
+  color: var(--accent);
+  background: var(--light);
 }
 .tile svg {
   width: 21px;
   height: 21px;
 }
-.example:nth-child(2) .tile {
-  color: #b7733b;
-  background: #fff2e2;
-}
-.example:nth-child(3) .tile {
-  color: #586f9b;
-  background: #ebf1fa;
-}
 .enter,
 .note-main > svg {
-  color: #85968e;
+  color: var(--muted);
 }
 .search {
   border: 1px solid var(--gray);
@@ -263,7 +179,7 @@ button.send:disabled {
   padding: 7px 10px;
 }
 .search:focus-within {
-  border-color: var(--green);
+  border-color: var(--accent);
 }
 .section-top select {
   padding: 7px;
@@ -290,8 +206,8 @@ button.send:disabled {
 }
 .note blockquote {
   padding: 12px 18px;
-  background: #f5f8f4;
-  border-left: 3px solid #a1c0ae;
+  background: #faf8f3;
+  border-left: 3px solid #e7c571;
   color: var(--secondary);
   border-radius: 5px 9px 9px 5px;
   font-size: 14px;
@@ -299,7 +215,7 @@ button.send:disabled {
 .note blockquote > div {
   font-size: 12px;
   margin-bottom: 5px;
-  color: var(--green);
+  color: var(--accent);
 }
 .trace {
   margin-bottom: 6px;
@@ -316,7 +232,7 @@ button.send:disabled {
   width: 14px;
 }
 .todo svg {
-  color: var(--green);
+  color: var(--accent);
   height: 20px;
   width: 20px;
   flex-shrink: 0;
@@ -340,13 +256,13 @@ button.send:disabled {
 footer.row {
   justify-content: center;
   font-size: 12px;
-  color: #74837b;
+  color: var(--muted);
   margin-top: 36px;
   gap: 6px;
 }
 .dot {
   border-radius: 50%;
-  background: #86aa97;
+  background: var(--accent);
   width: 6px;
   height: 6px;
 }
@@ -366,29 +282,6 @@ footer.row {
   nav button {
     font-size: 14px;
     gap: 5px;
-  }
-  .hero {
-    margin-top: 22px;
-    min-height: 95px;
-    align-items: flex-start;
-  }
-  .hero h1 {
-    font-size: 29px;
-  }
-  .date {
-    font-size: 12px;
-    margin-bottom: 5px;
-  }
-  .landscape {
-    width: 63%;
-    right: 0;
-  }
-  .composer {
-    padding: 16px;
-  }
-  .composer textarea {
-    height: 98px;
-    font-size: 16px;
   }
   .section-top,
   .examples h2 {
@@ -428,7 +321,7 @@ footer.row {
     display: none;
   }
   .search input {
-    width: 100px;
+    width: 100%;
     font-size: 13px;
   }
   .section-top select {
@@ -449,13 +342,13 @@ footer.row {
   text-align: left;
   justify-content: flex-start;
   border-radius: 11px;
-  background: #f6f8f5;
+  background: var(--paper);
 }
 .example-choice:hover {
   background: var(--light);
 }
 .example-choice svg {
-  color: var(--green);
+  color: var(--accent);
   margin-right: 5px;
 }
 .example-choice small {
@@ -464,7 +357,7 @@ footer.row {
 }
 .composer button.sample {
   padding: 5px;
-  color: var(--green);
+  color: var(--accent);
 }
 @media (max-width: 400px) {
   .composer .row {
@@ -481,7 +374,7 @@ footer.row {
 
 .setup-link {
   margin-right: auto;
-  color: var(--green);
+  color: var(--accent);
   font-weight: 550;
 }
 .setup h3 + p {
@@ -511,7 +404,7 @@ footer.row {
 .setup summary {
   cursor: pointer;
   font-weight: 550;
-  color: var(--green);
+  color: var(--accent);
 }
 .setup ol {
   padding-left: 20px;
@@ -539,12 +432,12 @@ footer.row {
 }
 .pin-box {
   padding: 10px 16px 16px;
-  background: #f3f8f5;
+  background: var(--light);
   border-radius: 12px;
   gap: 5px;
 }
 .pair-code {
-  color: var(--green);
+  color: var(--accent);
   font:
     600 clamp(18px, 5vw, 26px) ui-monospace,
     monospace;
@@ -572,4 +465,23 @@ footer.row {
     gap: 3px;
     padding-inline: 2px;
   }
+}
+
+.lex-suggestions {
+  font-size: 13px;
+}
+.lex-apply {
+  background: var(--light);
+  color: var(--accent);
+  padding: 6px 12px;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+.composer .lex-actions {
+  border-top: 0;
+  padding: 0 0 9px 0;
+  gap: 4px;
+}
+.composer .lex-actions button {
+  font-size: 13px;
 }

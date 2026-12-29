@@ -11,7 +11,7 @@ import { sandbox } from './support.ts'
 import { createLab } from '../apps/lab/server.ts'
 
 const realSpeech = process.env.NOTA_TEST_VOICE === '1'
-const asr = realSpeech ? localAsr() : async () => '帮我建一条买电池的代板'
+const asr = realSpeech ? localAsr() : async () => '今天用扣得克斯开发诺塔。帮我建一条买电池的代板'
 const voice = realSpeech
   ? localVoice(randomBytes(32))
   : { key: randomBytes(32), extract: async () => [3, 4] }
@@ -50,9 +50,19 @@ try {
   }
   await page.goto(urls[0])
   await button(/记个想法/).waitFor()
+  await page.locator('.illustration canvas').waitFor()
+  assert.equal(
+    await page
+      .getByRole('navigation')
+      .getByText(/词库|工作台/)
+      .count(),
+    0,
+  )
   await screen('web')
+  await button('账户设置').click()
   await button('工作台').click()
   await page.locator('.st-node.assistant').first().waitFor()
+  assert.equal(await page.locator('.illustration').count(), 0)
   await screen('studio')
   await button('框架能力').click()
   await page
@@ -129,29 +139,9 @@ try {
   await button('在画布查看路径').click()
   assert.deepEqual(await path.allTextContents(), ['开始', '提取纠错', '查询词库', '提议新词', '结束'])
   await page.getByRole('link', { name: '个人词库', exact: true }).click()
-  await button('用示例试试').click()
-  await button('提取候选').click()
-  await button('完成').click()
-  await button('核对Nota').click()
-  await page.getByLabel('语境').fill('语音便签')
-  await button('确认收录').click()
-  await button('编辑Nota').waitFor()
-  await screen('vocabulary')
-  await page.reload()
-  await page.getByLabel('校对文本').fill('用诺塔做笔记')
-  await button('词库校对').click()
-  await page.locator('.lex-apply').click()
-  assert.equal(await page.getByLabel('校对文本').inputValue(), '用Nota做笔记')
-  page.once('dialog', (d) => d.accept())
-  await button('忽略Codex').click()
-  await button('忽略Codex').waitFor({ state: 'hidden' })
+  await page.getByText('还没有识别到名称纠错').waitFor()
+  assert.equal(await button(/添加词条|编辑词条|从纠错提取/).count(), 0)
   await page.getByRole('link', { name: '返回便签' }).click()
-  await page.locator('#draft').fill('今天用诺塔')
-  await button('词库校对').click()
-  await page.locator('.lex-apply').click()
-  assert.equal(await page.locator('#draft').inputValue(), '今天用Nota')
-  await page.locator('#draft').fill('')
-  console.log('✓ 个人词库 · 试运行隔离、提取、审核、忽略、刷新与原话校对')
   console.log('✓ Agent 工作台 · 缩放、分支切换、两张图的试运行回放、工具详情和权限保存')
   await button('连接设备').click()
   await button(/连接 ATOM/).click()
@@ -177,8 +167,21 @@ try {
   await button('提交').click()
   await button('确认创建').waitFor()
   await screen('draft')
+  await button('对话记录').click()
+  const history = page.getByRole('region', { name: '对话记录' })
+  await history.getByRole('button', { name: '待处理' }).click()
+  await history.locator('.note-main').click()
+  await history.locator('.reply').getByText(/12 套/).waitFor()
+  await history.getByRole('button', { name: '添加星标' }).click()
+  await history.getByRole('button', { name: '取消星标' }).waitFor()
+  await page.reload()
+  await history.getByRole('button', { name: '星标', exact: true }).click()
+  await history.getByRole('searchbox').fill('仓库')
+  await history.getByRole('button', { name: '取消星标' }).waitFor()
+  assert.equal(await history.locator('article').count(), 1)
+  await screen('conversations')
   await button('确认创建').click()
-  await page.getByText('已创建').waitFor()
+  await history.getByText('已创建').waitFor()
   await button(/^待办/).click()
   await page.getByRole('checkbox').click()
   await page.getByRole('checkbox', { checked: true }).waitFor()
@@ -198,6 +201,9 @@ try {
   await button('账户设置').click()
   await button('切换到小北').click()
   await button(/记个想法/).waitFor()
+  await button('对话记录').click()
+  await history.getByText('还没有对话记录').waitFor()
+  await button(/^便签/).click()
   await button('录音样本').click()
   await button(/先记一笔/).click()
   await button('提交').click()
@@ -232,17 +238,23 @@ try {
   await button(/试转写/).click()
   await button('提交').waitFor()
   assert.match(await page.locator('#draft').inputValue(), /电池/)
-  await page.locator('#draft').fill('帮我建一条买电池的待办。')
+  const corrected = realSpeech
+    ? '帮我建一条买电池的待办。'
+    : '今天用 Codex 开发 Nota。帮我建一条买电池的待办。'
+  await page.locator('#draft').fill(corrected)
   if (!realSpeech) {
-    await button('从纠错提取').click()
-    assert.match(await page.getByLabel('原始转写').inputValue(), /代板/)
-    await button('关闭').click()
+    assert.equal(await button(/从纠错提取|编辑词条/).count(), 0)
+    await button('账户设置').click()
     await button('工作台').click()
     await page.getByRole('link', { name: '返回便签' }).click()
     await button('移除录音').waitFor()
-    assert.equal(await page.locator('#draft').inputValue(), '帮我建一条买电池的待办。')
+    assert.equal(await page.locator('#draft').inputValue(), corrected)
   }
+  const analyzed = realSpeech
+    ? undefined
+    : page.waitForResponse((res) => res.url().endsWith('/api/vocabulary/analyze'))
   await button('提交').click()
+  if (analyzed) assert.equal((await analyzed).status(), 200)
   await button('比对我的声纹').click()
   await page.getByText('音色相似，仍需本人核对').waitFor()
   assert.equal(await button('确认创建').isDisabled(), true)
@@ -263,6 +275,29 @@ try {
       (realSpeech ? '本地模型' : '模拟模型') +
       ' · 试转写、改字、声纹同意与比对、不可自动确认、撤销与删除录音',
   )
+  if (!realSpeech) {
+    await button('账户设置').click()
+    await button('工作台').click()
+    await page.getByRole('link', { name: '个人词库', exact: true }).click()
+    await button('确认收录Nota').click()
+    await button('删除Nota').waitFor()
+    await screen('vocabulary')
+    await page.reload()
+    await button('删除Nota').waitFor()
+    await page.getByLabel('校对文本').fill('用诺塔做笔记')
+    await button('词库校对').click()
+    await page.locator('.lex-apply').click()
+    assert.equal(await page.getByLabel('校对文本').inputValue(), '用Nota做笔记')
+    page.once('dialog', (d) => d.accept())
+    await button('忽略Codex').click()
+    await button('忽略Codex').waitFor({ state: 'hidden' })
+    await page.getByRole('link', { name: '返回便签' }).click()
+    await page.locator('#draft').fill('今天用诺塔')
+    await button('校对用词').click()
+    await page.locator('.lex-apply').click()
+    assert.equal(await page.locator('#draft').inputValue(), '今天用Nota')
+    console.log('✓ 转写修正自动提取、审核、忽略和校对，无手写词条表单')
+  }
   if (!process.env.ONLY_WEB) {
     const labUrl = await lab.listen({ host: '127.0.0.1', port: 0 })
     await page.goto(labUrl)
@@ -297,9 +332,10 @@ try {
   assert.deepEqual(errors, [])
   console.log('✓ 1440 / 390 / 320 px 无横向溢出')
 } finally {
+  // Release open media responses before Fastify waits for clients to leave.
+  await browser.close()
   await personal.close()
   await lab.close()
-  await browser.close()
   await stop()
   await close()
 }

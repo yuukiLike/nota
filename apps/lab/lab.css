@@ -11,7 +11,7 @@
   gap: 7px;
 }
 .title p svg {
-  color: #378375;
+  color: var(--accent);
 }
 .intro,
 .highlights {
@@ -63,16 +63,16 @@
 .bar {
   border-radius: 6px;
   height: 13px;
-  background: #eef2ef;
+  background: var(--light);
   overflow: hidden;
 }
 .bar div {
   height: 100%;
   border-radius: 6px;
-  background: #a1b5ab;
+  background: #acbcd4;
 }
 .barrow:last-child .bar div {
-  background: #227863;
+  background: var(--accent);
 }
 .counts {
   grid-template-columns: repeat(3, 1fr);
@@ -91,7 +91,7 @@
   color: var(--muted);
 }
 .counts > div:first-child svg {
-  color: var(--green);
+  color: var(--accent);
 }
 .counts > div:nth-child(2) svg {
   color: var(--rust);
@@ -145,7 +145,7 @@
 }
 .case-head {
   padding-left: var(--play);
-  background: #f1f5f0;
+  background: #f5f8ff;
   color: var(--secondary);
   font-size: 12px;
   height: 43px;
@@ -162,7 +162,7 @@
 }
 .case-line:hover,
 .case-line:has(button[aria-expanded='true']) {
-  background: #f8fbf9;
+  background: #f7faff;
 }
 .case-line .case-grid {
   flex: 1;
@@ -174,7 +174,7 @@
   transition: transform 0.15s;
 }
 .case-grid svg.good {
-  color: #227a64;
+  color: var(--accent);
 }
 .case-grid svg.bad {
   color: #c36845;
@@ -189,8 +189,8 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  color: var(--green);
-  background: #e9f3ef;
+  color: var(--accent);
+  background: var(--light);
   margin: 0 calc((var(--play) - 32px) / 2);
   flex-shrink: 0;
 }
@@ -200,7 +200,7 @@
   fill: currentColor;
 }
 .play:hover {
-  background: #d9eae3;
+  background: #dbe6ff;
 }
 .sample-name {
   font-size: 14px;
@@ -211,10 +211,10 @@
   font-size: 12px;
   display: inline-block;
   min-width: 32px;
-  color: #82948a;
+  color: #74829a;
 }
 .detail {
-  background: #f8fbf9;
+  background: #f7faff;
   padding: 4px 30px 24px var(--play);
   gap: 10px;
 }
@@ -245,7 +245,7 @@
   margin-top: 20px;
 }
 .foot a {
-  color: var(--green);
+  color: var(--accent);
   font-size: 13px;
 }
 .history {
@@ -272,7 +272,7 @@
   margin-top: 10px;
 }
 progress {
-  accent-color: var(--green);
+  accent-color: var(--accent);
   width: 100%;
   margin-bottom: 15px;
   height: 9px;

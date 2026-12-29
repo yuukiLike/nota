@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Headphones, ArrowUp, FileAudio2, Mic, Square, X, LoaderCircle } from 'lucide-react'
+import { Headphones, Send, FileAudio2, Mic, Square, X, LoaderCircle, Smartphone } from 'lucide-react'
 import { message, request, Modal } from '@nota/ui'
-import { Learn, Proofread } from './studio/Vocabulary.tsx'
+import { Proofread } from './Proofread.tsx'
 import { useRecorder } from './useRecorder.ts'
 import { normalize } from '@nota/ui/audio'
 
@@ -31,9 +31,9 @@ export default function Composer({
   const [examples, setExamples] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [original, setOriginal] = useState('')
-  const [learning, setLearning] = useState(false)
+  const [original, setOriginal] = useState<{ text: string; receipt: string }>()
   const [wav, setWav] = useState<string>()
+  const corrected = wav && original && draft.trim() && draft.trim() !== original.text.trim()
   const cacheKey = 'nota-retry-' + owner
   const previous = useRef<{ body: string; key: string } | null>(
     JSON.parse(sessionStorage.getItem(cacheKey) || 'null'),
@@ -51,7 +51,7 @@ export default function Composer({
     setError('')
     try {
       setWav(await normalize(blob))
-      setOriginal('')
+      setOriginal(undefined)
     } catch (e) {
       setError(e instanceof DOMException ? '无法读取音频，请尝试其他格式' : message(e))
     } finally {
@@ -64,7 +64,7 @@ export default function Composer({
     setError('')
     try {
       const clip = await request<{ text: string; wav: string }>('examples/' + name)
-      setOriginal('')
+      setOriginal(undefined)
       setWav(clip.wav)
       setDraft(asr ? '' : clip.text)
       setExamples(false)
@@ -80,13 +80,13 @@ export default function Composer({
     setError('')
     setBusy(true)
     try {
-      const { text } = await request<{ text: string }>(
+      const result = await request<{ text: string; receipt: string }>(
         'nota/preview',
         { wav },
         { headers: { 'X-Nota-Account': encodeURIComponent(owner) } },
       )
-      setOriginal(text)
-      setDraft(text)
+      setOriginal(result)
+      setDraft(result.text)
     } catch (e) {
       setError(message(e))
     } finally {
@@ -103,7 +103,7 @@ export default function Composer({
     setError('')
     try {
       sessionStorage.setItem(cacheKey, JSON.stringify(previous.current))
-      await request('nota/runs', payload, {
+      const run = await request<{ id: string; replay: boolean }>('nota/runs', payload, {
         headers: {
           'Idempotency-Key': key,
           'X-Nota-Mode': processing,
@@ -112,6 +112,18 @@ export default function Composer({
       })
       previous.current = null
       sessionStorage.removeItem(cacheKey)
+      // Only analyze submitted local transcriptions. A failed suggestion
+      // must never resubmit a note or consume another slot.
+      if (corrected && !run.replay) {
+        void request(
+          'vocabulary/analyze',
+          { id: run.id, original: original.text, receipt: original.receipt },
+          {
+            headers: { 'X-Nota-Account': encodeURIComponent(owner) },
+          },
+        ).catch(() => setError('对话已提交，本次用词修正未能分析。'))
+      }
+      setOriginal(undefined)
       setWav(undefined)
       setDraft('')
       await onSent()
@@ -147,14 +159,9 @@ export default function Composer({
         {draft.trim() && !busy && !recording && (
           <div className="lex-actions row wrap">
             <Proofread owner={owner} value={draft} apply={setDraft} />
-            {wav && original && draft.trim() !== original && (
-              <button className="soft" onClick={() => setLearning(true)}>
-                从纠错提取
-              </button>
-            )}
+            {corrected && <small>提交后会在本机分析本次名称修正。</small>}
           </div>
         )}
-        {learning && <Learn owner={owner} from={original} to={draft} close={() => setLearning(false)} />}
         {wav && (
           <div className="attachment">
             <div className="row">
@@ -162,7 +169,10 @@ export default function Composer({
               <button
                 className="icon"
                 disabled={busy}
-                onClick={() => setWav(undefined)}
+                onClick={() => {
+                  setWav(undefined)
+                  setOriginal(undefined)
+                }}
                 aria-label="移除录音"
               >
                 <X />
@@ -246,7 +256,7 @@ export default function Composer({
               disabled={pending || recording || busy || (!draft.trim() && !(wav && asr))}
               onClick={submit}
             >
-              {busy ? <LoaderCircle className="spin" /> : <ArrowUp />}
+              {busy ? <LoaderCircle className="spin" /> : <Send />}
               {wav && !draft.trim() && asr ? '转写' : '提交'}
             </button>
           </div>
@@ -299,7 +309,7 @@ export default function Composer({
           onClick={openDevices}
           disabled={recording || pending}
         >
-          连接设备
+          <Smartphone /> 连接设备
         </button>
         <span className="meter">
           {Array.from({ length: 10 }, (_, n) => (

@@ -6,7 +6,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { Pool } from 'pg'
-import { admit, decide, digest, getRun, HttpError, state } from './ledger.ts'
+import { admit, decide, digest, getRun, historyPage, HttpError, state } from './ledger.ts'
 import { checkOwner, credentials, registerDevices, throttle } from './devices.ts'
 import { registerVoice, type VoiceEngine } from './voice.ts'
 import { registerVocabulary } from './vocabulary.ts'
@@ -72,6 +72,8 @@ export function createAPI(
     throw Error('手机代理需独立账号和 HTTPS 源地址，不带路径或末尾斜线')
   const loginLimit = throttle(20)
   const keys = credentials(users)
+  const previewReceipt = (owner: string, audio: Buffer, original: string) =>
+    keys.hash('preview', JSON.stringify([owner, digest(audio), original]))
   const token = keys.session
   const browser = async (req: FastifyRequest): Promise<string> => {
     if (mobileOrigin || req.headers.authorization !== undefined)
@@ -139,7 +141,31 @@ export function createAPI(
   )
   if (!mobileOrigin) {
     registerStudio(app, pool, browser, engine.system)
-    registerVocabulary(app, pool, browser)
+    registerVocabulary(app, pool, browser, previewReceipt)
+    app.post('/api/history/search', async (req) => {
+      const owner = await browser(req)
+      const { query, filter, before } = z
+        .object({
+          query: z.string().trim().max(2000),
+          filter: z.enum(['all', 'starred', 'pending', 'audio']),
+          before: z.string().uuid().optional(),
+        })
+        .strict()
+        .parse(req.body)
+      return historyPage(pool, owner, query, filter, before)
+    })
+    app.patch('/api/history/:id', async (req) => {
+      const owner = await browser(req)
+      const { id } = params.parse(req.params)
+      const { starred } = z.object({ starred: z.boolean() }).strict().parse(req.body)
+      const saved = await pool.query('UPDATE nota_runs SET starred=$3 WHERE owner=$1 AND id=$2', [
+        owner,
+        id,
+        starred,
+      ])
+      if (!saved.rowCount) throw new HttpError(404, '找不到记录')
+      return { starred }
+    })
     registerVoice(app, pool, browser, demo ? undefined : options.voice)
   }
   app.get('/api/config', async (req) => ({
@@ -199,7 +225,7 @@ export function createAPI(
   const previewLimit = throttle(15)
   let previewing = false
   app.post('/api/nota/preview', async (req) => {
-    await auth(req, true)
+    const owner = await auth(req, true)
     if (!engine.localAsr || !engine.asr) throw new HttpError(403, '仅开启本机转写时可预览')
     previewLimit()
     if (previewing) throw new HttpError(429, '正在转写，请稍后再试')
@@ -211,7 +237,8 @@ export function createAPI(
     if (!validWav(audio)) throw new HttpError(400, '需要 10 秒以内的单声道 16 kHz PCM16 WAV')
     previewing = true
     try {
-      return { text: await engine.asr(audio) }
+      const text = await engine.asr(audio)
+      return req.headers.authorization ? { text } : { text, receipt: previewReceipt(owner, audio, text) }
     } catch (e) {
       if (e instanceof ServiceError) throw new HttpError(422, e.message)
       throw e

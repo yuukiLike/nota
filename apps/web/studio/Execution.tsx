@@ -323,7 +323,13 @@ export function Execution({ agent, flow, tool, trial, select, tryIt, compact }: 
             </div>
             <div className="st-path">
               {path.map((id, i) => (
-                <button key={i} aria-current={step === i ? 'step' : undefined} onClick={() => seek(i)}>
+                <button
+                  key={i}
+                  aria-current={step === i ? 'step' : undefined}
+                  className={i < step ? 'passed' : undefined}
+                  aria-label={`第 ${i + 1} 步 ${nodeTitle(id)}`}
+                  onClick={() => seek(i)}
+                >
                   {nodeTitle(id)}
                 </button>
               ))}

@@ -28,13 +28,16 @@ export function Viewport({
     const fingers = new Map<number, Point>()
     let frame = 0,
       scale = 1,
+      paintedScale = 0,
       fitScale = 1,
       x = 0,
       y = 0
     function draw() {
       frame = 0
+      layer.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')'
+      if (paintedScale === scale) return
+      paintedScale = scale
       el.classList.toggle('magnified', scale > fitScale + 0.001)
-      layer.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')'
       percentage.current!.textContent = Math.round(scale * 100) + '%'
     }
     function update() {
@@ -47,6 +50,7 @@ export function Viewport({
       scale = Math.min(1.2, (c.x * 2 - 22) / width, (c.y * 2 - 20) / height)
       scale = Math.max(0.12, scale)
       fitScale = scale
+      paintedScale = 0
       x = c.x - (width * scale) / 2
       y = c.y - (height * scale) / 2
       draw()

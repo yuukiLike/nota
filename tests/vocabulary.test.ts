@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { vocabularyAgent, type Word } from '../packages/agent/catalog.ts'
 import { runVocabulary, suggestions } from '../packages/agent/vocabulary.ts'
 import { sandbox } from './support.ts'
@@ -66,6 +68,7 @@ test('词库 · 账号权限、并发查重、草稿与正式校对隔离、旧�
     urls: [url],
     close,
     pools: [pool],
+    engine,
   } = await sandbox()
   t.after(close)
   const login = async (id: string) => {
@@ -87,7 +90,23 @@ test('词库 · 账号权限、并发查重、草稿与正式校对隔离、旧�
     return { status: r.status, data: await r.json() }
   }
   const list = async (cookie = a): Promise<Word[]> => (await send('vocabulary', undefined, cookie)).data
-  const analyze = () => send('vocabulary/analyze', { before, after })
+  const wav = readFileSync('fixtures/audio/direct.wav').toString('base64')
+  const recording = async (original: string, text: string) => {
+    Object.assign(engine, { localAsr: true, asr: async () => original })
+    const preview = await send('nota/preview', { wav })
+    const result = await fetch(url + '/api/nota/runs', {
+      method: 'POST',
+      headers: { cookie: a, 'content-type': 'application/json', 'idempotency-key': randomUUID() },
+      body: JSON.stringify({ text, wav }),
+    })
+    assert.equal(result.status, 202)
+    return { id: (await result.json()).id, original: preview.data.text, receipt: preview.data.receipt }
+  }
+  const correction = await recording(before, after)
+  const analyze = () => send('vocabulary/analyze', correction)
+  assert.equal((await send('vocabulary/analyze', { before, after })).status, 400)
+  assert.equal((await send('vocabulary/analyze', correction, b)).status, 409)
+  assert.equal((await send('vocabulary/analyze', { ...correction, original: '另一条原话' })).status, 409)
   const test = () => send('vocabulary/matches', { input: '用诺塔' })
   assert.equal((await send('vocabulary', undefined, '')).status, 401)
   const studio = (await send('studio')).data.workspace
@@ -111,16 +130,15 @@ test('词库 · 账号权限、并发查重、草稿与正式校对隔离、旧�
   const nota = pending.find((w) => w.term === 'Nota')!
   const entry = { term: 'Nota', aliases: ['诺塔', '诺达'], category: '项目', context: '个人便签' }
   const key = 'vocabulary/' + nota.id
-  const edit = { ...entry, revision: nota.revision }
-  assert.equal((await send(key, edit, b, 'PUT')).status, 409)
-  assert.equal((await send(key, edit, a, 'PUT')).status, 200)
-  assert.equal((await send(key, edit, a, 'PUT')).status, 409)
-  assert.equal((await send('vocabulary', entry, b)).status, 200)
-  assert.equal(
-    (await send('vocabulary', { ...entry, term: '别的项目', aliases: ['Ｎｏｔａ'] })).status,
-    409,
-  )
-  assert.equal((await send('vocabulary', { ...entry, aliases: ['Nota'] })).status, 400)
+  const confirm = key + '/confirm'
+  const approval = { revision: nota.revision }
+  assert.equal((await send('vocabulary', entry, b)).status, 404)
+  assert.equal((await send(key, { ...entry, ...approval }, a, 'PUT')).status, 404)
+  assert.equal((await send(confirm, { ...entry, ...approval })).status, 400)
+  assert.equal((await send(confirm, approval, b)).status, 409)
+  assert.equal((await send(confirm, approval)).status, 200)
+  assert.equal((await send(confirm, approval)).status, 409)
+  assert.equal((await send(confirm, { revision: 2 })).status, 409)
   assert.deepEqual((await test()).data, [{ term: 'Nota', alias: '诺塔', start: 1 }])
   const block = async (tools: string[]) => {
     const workspace = (await send('studio')).data.workspace
@@ -129,7 +147,7 @@ test('词库 · 账号权限、并发查重、草稿与正式校对隔离、旧�
   }
   await block(['search_vocabulary'])
   assert.equal(
-    (await send('vocabulary/analyze', { before: '雷凯斯特', after: 'Raycast' })).data.candidates.length,
+    (await send('vocabulary/analyze', await recording('雷凯斯特', 'Raycast'))).data.candidates.length,
     0,
   )
   await block(['propose_word'])
@@ -137,8 +155,8 @@ test('词库 · 账号权限、并发查重、草稿与正式校对隔离、旧�
   assert.equal((await send(key, { revision: 2 }, b, 'DELETE')).status, 409)
   assert.equal((await send(key, { revision: 2 }, a, 'DELETE')).status, 200)
   assert.equal((await list()).length, 1)
-  assert.equal((await list(b)).length, 1)
-  assert.equal((await send('state')).data.used, 0)
+  assert.equal((await list(b)).length, 0)
+  assert.equal((await send('state')).data.used, 2) // Only the two recordings used quota.
   const saved = (await pool.query('SELECT * FROM nota_vocabulary')).rows
   assert.ok(!JSON.stringify(saved).includes('今天用'))
 })
