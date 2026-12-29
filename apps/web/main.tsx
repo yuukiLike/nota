@@ -11,6 +11,7 @@ import {
   Circle,
   FileText,
   ListTodo,
+  Bell,
   MessageCircleQuestion,
   SquareCheckBig,
   UserRound,
@@ -21,6 +22,7 @@ import {
 import { Brand, Modal, Failure, request, message, time } from '@nota/ui'
 import type { State } from '@nota/client'
 import { Conversations, RunItem } from './Conversations.tsx'
+import { ReminderTime, reminderHint } from './Reminder.tsx'
 import Devices, { type Voice } from './Devices.tsx'
 import Composer from './Composer.tsx'
 import '@nota/ui/style.css'
@@ -45,7 +47,8 @@ type Config = {
 const examples = [
   { icon: NotebookPen, label: '记个想法', text: '北辰试单先做 30 套，改成 12 套。只记一下。' },
   { icon: MessageCircleQuestion, label: '查询历史', text: '北辰试单最后几套？别建待办。' },
-  { icon: ListTodo, label: '创建待办', text: '帮我建一条明天下午三点给小林回电话的待办。' },
+  { icon: ListTodo, label: '创建待办', text: '明天要去吉林卖西红柿，需要买机票。' },
+  { icon: Bell, label: '设置提醒', text: '提醒我明天晚上10点和合伙人开会。' },
 ]
 function App() {
   const [hash, setHash] = useState(location.hash)
@@ -301,6 +304,9 @@ function App() {
         </div>
         {tasks && (
           <section className="paper todos">
+            {data.todos.some((t) => t.remind_at && Date.parse(t.remind_at) > Date.now()) && (
+              <p className="sub reminder-hint">{reminderHint}</p>
+            )}
             {!data.todos.length ? (
               <div className="empty stack">
                 <SquareCheckBig />
@@ -328,8 +334,11 @@ function App() {
                     onClick={() => update('nota/todos/' + t.id, { done: !t.done }, 'PATCH')}
                   >
                     {t.done ? <CheckCircle2 /> : <Circle />}
-                    <span>{t.title}</span>
-                    <small>{time(t.created)}</small>
+                    <span>
+                      {t.title}
+                      {t.remind_at && <ReminderTime at={t.remind_at} />}
+                    </span>
+                    {!t.remind_at && <small>{time(t.created)}</small>}
                   </button>
                 ))
             )}

@@ -246,6 +246,27 @@ nav button span {
   color: var(--muted);
   text-decoration: line-through;
 }
+.reminder-time {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+.reminder-time svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.todo .reminder-time {
+  margin-top: 4px;
+}
+.reminder-hint {
+  padding: 15px 20px;
+  border-bottom: 1px solid var(--line);
+}
 .todos .empty {
   align-items: center;
 }

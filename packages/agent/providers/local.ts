@@ -1,7 +1,23 @@
 import type { Model, Note } from '../types.ts'
+import { findTime } from '../reminders/time.ts'
+import { refusesAction } from '../intent.ts'
 
-const units = /\d+\s*(?:套|束|件|箱|台|包|本|个|支|份)/g
-const numbers = (s: string) => s.match(units) ?? []
+// Separate line items and loss counts are not revisions of one order.
+function counts(text: string, legacy: boolean) {
+  const values = [...text.matchAll(/\d+(?:\.\d+)?\s*(套|束|件|箱|台|包|本|个|支|份|筐|斤|公斤)/g)]
+  const revised =
+    values.length > 1 &&
+    values.slice(1).every((match, i) => {
+      const prior = values[i]
+      return (
+        prior[1] === match[1] &&
+        /改成|改为|改到|更正|不对|说错|最后(?:定|要|用)|最终(?:定|要|为)/.test(
+          text.slice(prior.index + prior[0].length, match.index),
+        )
+      )
+    })
+  return { revised, amounts: revised ? [values.at(legacy ? 0 : -1)![0]] : values.map((v) => v[0]) }
+}
 function call(name: string, args: object) {
   return {
     message: {
@@ -31,22 +47,25 @@ function project(input: string) {
 // exercising the comparison UI. It never pretends to evaluate a model or prompt.
 export function localModel(legacy = false): Model {
   return async (messages) => {
-    const input = messages[1].content!
+    const input = messages.find((m) => m.role === 'user')!.content!
     const previous = messages.at(-1)!
-    const denied =
-      /(?:不(?:要|用)?|别|禁止)(?:再|帮我)?(?:建|创建|添加|新[增建]|设)|只(?:记|查|记录|查询)/.test(
-        input,
-      )
-    const wantsTodo = !denied && /待办|提醒我|帮我(?:添加|建|创建|安排)/.test(input)
+    const denied = refusesAction(input)
+    const wantsTodo =
+      !denied &&
+      /待办|帮我(?:添加|建|创建|安排)|(?:需要|得|记得)(?:先)?(?:买|订|联系|准备|取|送)/.test(input)
     const wantsHistory =
       /查|搜索|最后.*(?:定|几)|几套|之前|多少|历史|找找|上次|哪天/.test(input) && !/只记/.test(input)
     if (previous.role === 'tool') {
       const hits: Note[] = JSON.parse(previous.content!)
       if (!hits.length) return answer('没有找到可用原话，请补充项目名或提供具体内容。')
-      const quantities = hits.map((n) => numbers(n.text).at(-1)).filter(Boolean)
-      if (new Set(quantities).size > 1) return answer('查到多个数量，请先选择要引用的原话。')
+      const quantities = hits.map((n) => counts(n.text, legacy).amounts)
+      if (
+        quantities.some((q) => q.length > 1) ||
+        new Set(quantities.flat().map((q) => q.replace(/\s/g, ''))).size > 1
+      )
+        return answer('查到多个数量，请先选择要引用的原话和数量。')
       const note = hits[0]
-      const amount = numbers(note.text).at(legacy ? 0 : -1)
+      const amount = quantities[0][0]
       if (!wantsTodo) return answer(amount ? project(input) + '最终为 ' + amount + '。' : note.text)
       if (!amount) return answer('请补充待办的具体内容。')
       const action = input.match(/(?:一条|一个)(.+?)(?:的?待办|，|。|$)/)?.[1] || '跟进'
@@ -56,15 +75,29 @@ export function localModel(legacy = false): Model {
       })
     }
     if (wantsHistory) return call('search_notes', { query: project(input).slice(0, 80) })
+    if (
+      !denied &&
+      !input.includes('待办') &&
+      (/提醒|通知我/.test(input) || (/开会|会议/.test(input) && /点|时|[:：]/.test(input)))
+    ) {
+      const time = findTime(input)
+      if (!time) return answer('请补充明确的提醒日期和时刻，例如明天上午九点。')
+      const title = input
+        .replace(time, '')
+        .replace(/(?:请|帮我)?(?:设置)?提醒我?[：:，,]?/g, '')
+        .replace(/^[\s，,：:]+|[。，,！!\s]+$/g, '')
+        .trim()
+      if (!title) return answer('请补充要提醒的事项。')
+      return call('set_reminder', { title, time, source_ids: [] })
+    }
     if (wantsTodo) {
       const title = input
         .replace(/^(?:请|帮我|创建|建|添加|一条|一个|提醒我)+/, '')
         .replace(/(?:的?待办)?[。！!]?$/, '')
       return call('create_todo', { title: title || input, source_ids: [] })
     }
-    const amounts = numbers(input)
-    if (amounts.length > 1)
-      return answer(input.split(/先|[0-9]/)[0].trim() + '最终为 ' + amounts.at(legacy ? 0 : -1) + '。')
+    const { revised, amounts } = counts(input, legacy)
+    if (revised) return answer(input.split(/先|[0-9]/)[0].trim() + '最终为 ' + amounts[0] + '。')
     return answer(input.replace(/[，。]?(?:只记一下|只记录)。?$/, '') || input)
   }
 }

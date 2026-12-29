@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS nota_todos (
   done boolean NOT NULL DEFAULT false,
   created timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+ALTER TABLE nota_todos ADD COLUMN IF NOT EXISTS remind_at timestamptz;
 
 -- Rotating the account password also invalidates pending codes and device credentials.
 CREATE TABLE IF NOT EXISTS nota_pair_codes (

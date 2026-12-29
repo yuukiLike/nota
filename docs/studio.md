@@ -6,9 +6,9 @@
 
 - 选择助手，编辑名称、指令、调用上限和工具权限。指令仅对真实文本模型生效，每单最多三轮模型调用。保存后应用于该账号的新任务，排队中的任务沿用提交时的配置。
 - 「试运行」使用当前草稿、模拟历史和本地规则。它不访问私人历史、不调用云端、不创建待办，也不计入额度。
-- 「全部分支」显示从已编译流程读取的节点和边。「本次路径」回放最近一次试运行，不会重新执行工具。修改配置后需重新试运行。
+- 「全部分支」显示[可用路径](../packages/agent/flows.ts)。「本次路径」回放最近一次试运行，不会重新执行工具。修改配置后需重新试运行。
 
-[便签助手](../packages/agent/graph.ts)通过 [工具](../packages/agent/tools/) 检索原话和拟建待办。服务端核验工具权限与引用，用户确认后由[确认接口](../apps/api/ledger.ts)写入。
+[便签助手](../packages/agent/run.ts)使用 Vercel AI SDK 调用[查询历史](../packages/agent/tools/search-notes.ts)、[创建待办](../packages/agent/tools/create-todo.ts)和[设置提醒](../packages/agent/tools/set-reminder.ts)。后两项只提出建议，由[确认接口](../apps/api/ledger.ts)写入。已保存的旧助手沿用原权限，需要提醒时在工作台单独开启。
 
 ## 转写纠错
 

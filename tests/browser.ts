@@ -4,6 +4,7 @@ import { localAsr } from '@nota/speech/asr'
 import { localVoice } from '@nota/speech/voice'
 import { createAPI } from '../apps/api/http.ts'
 import { NotaClient, pair } from '@nota/client'
+import { loadSuite } from '@nota/evals'
 import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
 import { worker } from '../apps/api/worker.ts'
@@ -67,7 +68,7 @@ try {
   await button('框架能力').click()
   await page
     .getByRole('dialog')
-    .getByText(/LangGraph · 执行流程/)
+    .getByText(/Vercel AI SDK · 工具调用/)
     .waitFor()
   await button('查看当前执行流程').click()
   await page.locator('.st-node.process').first().waitFor()
@@ -81,6 +82,11 @@ try {
   await page.getByTitle('画布居中').click()
   assert.equal(await percent.textContent(), fit)
   await button(/^试运行$/).click()
+  await button('会议提醒').click()
+  await button('运行测试').click()
+  await page.locator('dialog .st-steps').getByText(/22:00/).first().waitFor()
+  assert.match(await page.locator('dialog .st-steps').innerText(), /上海时间/)
+  await button('查后拟建').click()
   await button('运行测试').click()
   await page
     .locator('dialog .st-steps')
@@ -320,7 +326,7 @@ try {
     await button('保存并加入评测').click()
     await button(/测试用自定义录音/).waitFor()
     await button('运行评测').click()
-    await page.getByText(/13 条 × 1 轮/).waitFor()
+    await page.getByText(loadSuite().cases.length + 1 + ' 条 × 1 轮', { exact: false }).waitFor()
     await button('添加样本').click()
     await button('移除').click()
     await button('确认删除').click()

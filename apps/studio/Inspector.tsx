@@ -23,7 +23,11 @@ export function ToolInfo({ item }: { item: Capability }) {
         </div>
       ))}
       <p className="sub">
-        {item.access === 'read' ? '只读 · 查询范围由服务端限定。' : '提议 · 需要本人确认才会生效。'}
+        {item.id === 'set_reminder'
+          ? '按上海时间保存。确认后，在已配对的 iPhone 上打开 Nota 同步并允许通知。'
+          : item.access === 'read'
+            ? '只读 · 查询范围由服务端限定。'
+            : '提议 · 需要本人确认才会生效。'}
       </p>
     </div>
   )

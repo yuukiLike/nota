@@ -15,7 +15,27 @@ export type Run = {
   proposal?: 'pending' | 'confirmed' | 'cancelled' | 'expired' | null
   expires?: string | null
 }
-export type Todo = { id: string; created: string; title: string; done: boolean; run: string }
+export type Todo = {
+  id: string
+  created: string
+  title: string
+  done: boolean
+  run: string
+  remind_at?: string | null
+}
+export function formatReminderTime(iso: string): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(iso))
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]))
+  return `${values.year}/${values.month}/${values.day} ${values.hour}:${values.minute}`
+}
 export type State = { owner: string; used: number; runs: Run[]; todos: Todo[] }
 export type Connection = { url: string; token: string; owner: string }
 export type Board = { board: 'atoms3' | 'atoms3r'; id: string; version: string }
@@ -99,6 +119,9 @@ export class NotaClient {
   }
   state() {
     return this.call<State>('state')
+  }
+  history(query: string, before?: string) {
+    return this.call<{ items: Run[]; more: boolean }>('nota/history/search', { query, before })
   }
   example(name: 'remember' | 'direct') {
     return this.call<{ text: string; wav: string }>('examples/' + name)

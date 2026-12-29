@@ -26,8 +26,8 @@ function initial(system: string): Workspace {
   }
 }
 
-// The same two compiled graphs serve every account. Permissions stay per profile.
-const workflows = { notes: await noteFlow(), vocabulary: await vocabularyFlow() }
+// Only the possible routes are shared. Each run binds its own tools and account.
+const workflows = { notes: noteFlow(), vocabulary: vocabularyFlow() }
 
 export function registerStudio(
   app: FastifyInstance,
@@ -89,8 +89,7 @@ export function registerStudio(
         agent.prompt,
         localModel(),
         searchSamples([{ id: 'sample', text: history }]),
-        agent,
-        path,
+        { tools: agent.tools, rounds: agent.rounds, path },
       )
       return { ...result, path }
     } catch (e) {

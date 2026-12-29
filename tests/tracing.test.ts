@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-// Separate test process so the graph runtime is loaded after the inherited flags.
-test('离线便签和词库不继承外部追踪，嵌套节点不发起网络请求', async (t) => {
+test('AI SDK 离线工具循环和转写纠错不发起外部请求', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({}))
-  process.env.LANGSMITH_TRACING = 'true'
-  process.env.LANGCHAIN_TRACING_V2 = 'true'
-  process.env.LANGSMITH_ENDPOINT = 'http://127.0.0.1:1'
   const { localModel, runAgent } = await import('@nota/agent')
   const { runVocabulary } = await import('@nota/agent/vocabulary')
   const { vocabularyAgent } = await import('@nota/agent/catalog')

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, Clock3, Play, Route, Search } from 'lucide-react'
 import { Modal, message, request, time } from '@nota/ui'
-import type { Run } from '@nota/client'
+import { formatReminderTime, type Run } from '@nota/client'
 import type { Result } from '@nota/agent/types'
 import { catalog, type Profile, type Trace } from '@nota/agent/catalog'
 import { Tile } from './Tile.tsx'
@@ -90,7 +90,13 @@ function noteTrace(name: string, input: string, result: Result): Trace {
       detail:
         e.tool === 'search_notes'
           ? '「' + e.query + '」 · 命中 ' + e.ids.length + ' 条'
-          : e.title + ' · ' + (e.sourceIds.length ? '引用 ' + e.sourceIds.join('、') : '直接提议'),
+          : [
+              e.title,
+              e.tool === 'set_reminder' && formatReminderTime(e.remindAt) + '（上海时间）',
+              e.sourceIds.length ? '引用 ' + e.sourceIds.join('、') : '直接提议',
+            ]
+              .filter(Boolean)
+              .join(' · '),
     })),
   }
 }
@@ -179,7 +185,8 @@ export function Trial({
         ],
         ['只记录', '明天要去取快递，先别建待办，只记一下。', ''],
         ['只查询', '北辰试单最后定了多少套？', '北辰试单先做 30 套，改成 17 套。'],
-        ['直接拟建', '帮我建一条买电池的待办。', ''],
+        ['直接拟建', '明天要去吉林卖西红柿，需要买机票。', ''],
+        ['会议提醒', '提醒我明天晚上10点和合伙人开会。', ''],
       ]
   const [input, setInput] = useState(samples[0][1])
   const [history, setHistory] = useState(samples[0][2])
@@ -207,7 +214,7 @@ export function Trial({
   return (
     <Modal title={'试运行 · ' + agent.name} close={close}>
       <div className="stack st-trial">
-        <p className="sub">试运行使用本机规则和模拟数据。不会读写个人记录，也不占用额度。</p>
+        <p className="sub">试运行使用本机规则和模拟数据，不读写个人记录、不发送通知、不占用额度。</p>
         <div className="st-presets">
           {samples.map(([title, text, source]) => (
             <button

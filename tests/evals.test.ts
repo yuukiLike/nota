@@ -197,7 +197,10 @@ test('本机协议替身 · 两个模型收到各自提示词，同一段录音�
   for (const call of calls) {
     assert.equal(call.messages[0].content, settings.prompts[call.model === 'old' ? 1 : 0])
     assert.equal(call.messages[1].content, suite.inputs.prepare)
-    assert.equal(call.tools.length, 2)
+    assert.deepEqual(
+      call.tools.map((t: any) => t.function.name),
+      ['search_notes', 'create_todo', 'set_reminder'],
+    )
     assert.equal(call.tool_choice, 'auto')
     assert.ok(!JSON.stringify(call).includes('expect'))
   }

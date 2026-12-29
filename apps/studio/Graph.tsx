@@ -41,6 +41,12 @@ function Overview({
   compact,
 }: Props & { compact: boolean }) {
   const note = workspace.agents.find((a) => a.id === workspace.active)!
+  const actions = [
+    note.tools.includes('create_todo') && '待办',
+    note.tools.includes('set_reminder') && '提醒',
+  ]
+    .filter(Boolean)
+    .join('与')
   const word = workspace.agents.find((a) => a.id === 'vocabulary')!
   const lookup = word.tools.includes('search_vocabulary')
   const propose = lookup && word.tools.includes('propose_word')
@@ -145,9 +151,9 @@ function Overview({
       <div className="st-node data" style={compact ? { left: 7, top: 275 } : { left: 606, top: 55 }}>
         <span className="row">
           <Tile kind="output" />
-          <b>便签与待办</b>
+          <b>便签结果</b>
         </span>
-        <small>{note.tools.includes('create_todo') ? '待办需本人确认' : '已关闭拟建待办'}</small>
+        <small>{actions ? actions + '需本人确认' : '已关闭待办与提醒'}</small>
       </div>
       <a
         className="st-node data"
@@ -209,22 +215,22 @@ function Frameworks({ close, see }: { close: () => void; see: () => void }) {
         <section>
           <h3>
             <Boxes />
-            LangChain · 工具调用
+            Vercel AI SDK · 工具调用
           </h3>
           <p>
-            用同一份定义告诉模型工具需要哪些参数，并校验实际调用。比如「检索原话」只接收关键词，账号由
-            Nota 提供。
+            SDK 将已授权的工具和参数交给模型。模型选择工具后，Nota
+            校验参数。例如「检索原话」只接收关键词，账号由服务端确定。
           </p>
         </section>
         <section>
           <h3>
             <GitBranch />
-            LangGraph · 执行流程
+            执行路径 · 条件分支
           </h3>
           <p>
-            根据上一步的结果选择下一步。查到原话后，助手可以再次判断，直接回答或拟建待办。每次任务独立保存本轮的消息、引用和调用次数。
+            查到原话后，助手会根据查询结果决定直接回答、继续查询，还是提议待办或提醒。每次任务最多调用模型三轮。
           </p>
-          <p>画布从已编译的图读取节点和连线。试运行时，只记录本次走过的节点顺序用于回放。</p>
+          <p>「全部分支」显示可选路径。「本次路径」按试运行时的实际执行顺序回放。</p>
         </section>
         <section>
           <h3>
@@ -232,13 +238,10 @@ function Frameworks({ close, see }: { close: () => void; see: () => void }) {
             Nota · 业务规则
           </h3>
           <p>
-            工具权限、引用核验和词库纠错规则由 Nota 决定。待办和新词仍需本人确认，审核状态保存在
-            PostgreSQL。
+            待办、提醒和新词都需要本人确认。提醒按上海时间保存，须在已配对的 iPhone 上打开 Nota
+            同步并允许通知。
           </p>
         </section>
-        <p className="sub">
-          当前两张图通过草稿和已收录词条协作。尚未启用跨助手自动调度、检查点恢复或 LangSmith 云端追踪。
-        </p>
         <button className="primary" onClick={see}>
           <Route />
           查看当前执行流程

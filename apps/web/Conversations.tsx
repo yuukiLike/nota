@@ -14,14 +14,16 @@ import {
   MessagesSquare,
 } from 'lucide-react'
 import { time, request, message } from '@nota/ui'
-import type { Run, State } from '@nota/client'
+import { formatReminderTime, type Run, type State } from '@nota/client'
 import { CompareVoice } from './Devices.tsx'
+import { ReminderTime, reminderHint } from './Reminder.tsx'
 
 function status(r: Run) {
   if (r.state === 'failed') return '处理失败'
   if (r.state !== 'ready') return '处理中'
   if (r.proposal === 'pending') return '待确认'
   if (!r.verified) return '待核对'
+  if (r.proposal === 'confirmed' && r.result?.proposal?.remindAt) return '已保存'
   if (r.proposal)
     return ({ confirmed: '已创建', cancelled: '已放弃', expired: '已过期' } as Record<string, string>)[
       r.proposal
@@ -43,6 +45,7 @@ export function RunItem({
 }) {
   const [open, setOpen] = useState(false)
   const pending = r.proposal === 'pending'
+  const remindAt = r.result?.proposal?.remindAt
   const loading = ['running', 'queued'].includes(r.state)
   const Icon = loading
     ? LoaderCircle
@@ -74,6 +77,7 @@ export function RunItem({
           <small>{time(r.created)}</small>
           <strong>{star && r.input ? r.input : summary}</strong>
           {star && r.result && !open && <span className="answer-preview">{summary}</span>}
+          {remindAt && <ReminderTime at={remindAt} />}
         </span>
         <span
           className={
@@ -115,7 +119,7 @@ export function RunItem({
       {open && r.result && (
         <div className="inset reply">
           <small>{r.agent_name || 'Nota'}</small>
-          <p>{r.result.summary}</p>
+          <p>{r.result.proposal && !pending ? r.result.proposal.title : r.result.summary}</p>
         </div>
       )}
       {(open || !star) &&
@@ -145,18 +149,23 @@ export function RunItem({
           <small>核对后可用作历史依据</small>
         </div>
       )}
+      {remindAt &&
+        (pending ||
+          (r.proposal === 'confirmed' && (open || !star) && Date.parse(remindAt) > Date.now())) && (
+          <p className="inset sub">{reminderHint}</p>
+        )}
       {pending && (
         <div className="actions row wrap">
           <button className="primary" disabled={!r.verified} onClick={() => act('confirm')}>
             <Check />
-            确认创建
+            {remindAt ? '确认提醒' : '确认创建'}
           </button>
           <button className="secondary" onClick={() => act('cancel')}>
             放弃
           </button>
           <small className="row">
             <Clock3 />
-            {time(r.expires!)} 前有效
+            {remindAt ? formatReminderTime(r.expires!) + '（上海时间）' : time(r.expires!)} 前有效
           </small>
         </div>
       )}

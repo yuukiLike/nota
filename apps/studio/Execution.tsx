@@ -28,6 +28,8 @@ const edgeLabels: Record<string, string> = {
   'model:search_notes': '需要依据',
   'model:create_todo': '需要跟进',
   'create_todo:__end__': '等待确认',
+  'model:set_reminder': '定时提醒',
+  'set_reminder:__end__': '提议或追问',
   'extract:__end__': '无纠错或无查询权',
   'extract:search_vocabulary': '查重',
   'search_vocabulary:__end__': '已存在或无提议权',
@@ -47,6 +49,7 @@ function describeStep(trial: Trace, path: string[], step: number) {
     if (next === 'search_notes') return '需要历史依据，先查找已核对的原话。'
     if (next === 'create_todo')
       return searched ? '根据检索到的原话拟建待办，交给本人确认。' : '输入已包含待办内容，可以直接拟建。'
+    if (next === 'set_reminder') return '按上海时间核对原话中的提醒时刻，时间不明确时先追问。'
     return searched ? '根据检索结果回答，不拟建待办。' : '直接返回摘要，没有调用工具。'
   }
   const events = trial.events.filter((event) => event.tool === current)
@@ -55,7 +58,7 @@ function describeStep(trial: Trace, path: string[], step: number) {
     const index = path.slice(0, step).filter((id) => id === current).length
     return events[index]?.detail
   }
-  return events.map((event) => event.detail).join('，')
+  return events.map((event) => event.detail).join('，') || trial.summary
 }
 
 function curve(points: Point[]) {

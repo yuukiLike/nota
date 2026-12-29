@@ -21,6 +21,7 @@ export function processing(engine: Engine) {
 }
 export type Job = {
   id: string
+  created: Date
   owner: string
   input: string
   agent: Profile | null
@@ -40,7 +41,7 @@ export async function claim(pool: Pool): Promise<Job | undefined> {
         "(state='running' AND generation<2 AND lease_until<=clock_timestamp()) " +
         'ORDER BY serial LIMIT 1 FOR UPDATE SKIP LOCKED) ' +
         "UPDATE nota_runs r SET state='running',generation=generation+1,lease_until=clock_timestamp()+interval '120 seconds' " +
-        'FROM next WHERE r.id=next.id RETURNING r.id,r.owner,r.input,r.audio,r.generation,r.serial,r.processing,r.agent',
+        'FROM next WHERE r.id=next.id RETURNING r.id,r.owner,r.input,r.audio,r.generation,r.serial,r.processing,r.agent,r.created',
     )
   ).rows[0]
 }
@@ -49,7 +50,7 @@ export async function finish(pool: Pool, job: Job, outcome: Result | string) {
   const pending = !failed && !!outcome.proposal
   const saved = await pool.query(
     'UPDATE nota_runs SET state=$3,result=$4,failure=$5,lease_until=NULL,proposal=$6,' +
-      "expires=CASE WHEN $6::text IS NOT NULL THEN clock_timestamp()+interval '15 minutes' END " +
+      "expires=CASE WHEN $6::text IS NOT NULL THEN least(clock_timestamp()+interval '15 minutes', $7::timestamptz) END " +
       "WHERE id=$1 AND state='running' AND generation=$2 AND lease_until>clock_timestamp()",
     [
       job.id,
@@ -58,6 +59,7 @@ export async function finish(pool: Pool, job: Job, outcome: Result | string) {
       failed ? null : outcome,
       failed ? outcome : null,
       pending ? 'pending' : null,
+      failed ? null : (outcome.proposal?.remindAt ?? null),
     ],
   )
   return saved.rowCount === 1
@@ -84,7 +86,7 @@ export async function step(pool: Pool, engine: Engine) {
       job.agent?.prompt ?? engine.system,
       engine.model,
       searchBefore(pool, job.owner, job.serial),
-      job.agent ?? undefined,
+      { tools: job.agent?.tools, rounds: job.agent?.rounds, now: job.created },
     )
   } catch (err) {
     await finish(

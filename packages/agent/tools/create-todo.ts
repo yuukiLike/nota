@@ -1,28 +1,30 @@
-import { tool } from 'langchain'
+import { tool } from 'ai'
 import { z } from 'zod'
 import { noteTools } from '../catalog.ts'
-import { InvalidOutput, type Note } from '../types.ts'
+import { refusesAction } from '../intent.ts'
+import { proposal, type ToolContext } from './context.ts'
 
-const todo = noteTools.find((t) => t.id === 'create_todo')!
+const spec = noteTools.find((t) => t.id === 'create_todo')!
+export const todoSchema = {
+  description: spec.description,
+  inputSchema: z.strictObject({
+    title: z.string().trim().min(1).max(120).describe(spec.properties.title.description!),
+    source_ids: z
+      .array(z.string().min(1).max(80))
+      .max(5)
+      .describe(spec.properties.source_ids.description!),
+  }),
+}
 
-// A tool can only propose a pending todo. The ledger owns the confirmation and write.
-export const createTodo = tool(
-  ({ title, source_ids: sourceIds }, { context }) => {
-    const { searched, sources }: { searched: boolean; sources: Note[] } = context
-    if ((searched && !sourceIds.length) || sourceIds.some((id) => !sources.some((n) => n.id === id))) {
-      throw new InvalidOutput('拟建的引用缺失或未经检索')
-    }
-    return { title, sourceIds }
-  },
-  {
-    name: 'create_todo',
-    description: todo.description,
-    schema: z.strictObject({
-      title: z.string().trim().min(1).max(120).describe(todo.properties.title.description!),
-      source_ids: z
-        .array(z.string().min(1).max(80))
-        .max(5)
-        .describe(todo.properties.source_ids.description!),
-    }),
-  },
-)
+export function createTodo(context: ToolContext) {
+  return tool({
+    ...todoSchema,
+    execute: async (args) => {
+      context.path?.push('create_todo')
+      if (refusesAction(context.input)) return { question: '已保留原话，没有创建待办。' }
+      const draft = proposal(args, context)
+      context.events.push({ tool: 'create_todo', ...draft })
+      return draft
+    },
+  })
+}

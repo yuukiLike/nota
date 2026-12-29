@@ -179,6 +179,10 @@
   background: #fff1df;
   color: #ac601b;
 }
+.st-tile.set_reminder {
+  background: #f2edff;
+  color: #6950bc;
+}
 .studio .st-tile.mini {
   height: 27px;
   width: 27px;

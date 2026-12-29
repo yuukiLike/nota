@@ -1,5 +1,6 @@
 import {
   AudioLines,
+  Bell,
   BookMarked,
   BookOpenText,
   BookPlus,
@@ -16,6 +17,7 @@ const icons: Record<string, typeof Bot> = {
   propose_word: BookPlus,
   search_notes: Search,
   create_todo: ListPlus,
+  set_reminder: Bell,
   extract: FilePenLine,
   draft: AudioLines,
   output: NotebookTabs,

@@ -29,6 +29,24 @@ export const noteTools: Capability[] = [
       },
     },
   },
+  {
+    id: 'set_reminder',
+    label: '设置提醒',
+    description: '按当前原话里的明确时刻拟定一次个人提醒，用户确认后由手机安排本机通知。',
+    access: 'propose',
+    properties: {
+      title: { type: 'string', description: '提醒事项，最多 120 字' },
+      time: {
+        type: 'string',
+        description: '照录用户说的日期和时刻，如明天上午九点半。不确定时填空字符串',
+      },
+      source_ids: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '引用本次检索得到的记录 ID，直接拟建用空数组',
+      },
+    },
+  },
 ]
 
 export const wordTools: Capability[] = [

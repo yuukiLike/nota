@@ -5,11 +5,12 @@ export type { Note, Search } from '@nota/memory/types'
 export type Event =
   | { tool: 'search_notes'; query: string; ids: string[] }
   | { tool: 'create_todo'; title: string; sourceIds: string[] }
+  | { tool: 'set_reminder'; title: string; sourceIds: string[]; remindAt: string }
 export type Result = {
   summary: string
   events: Event[]
   sources: Note[]
-  proposal?: { title: string; sourceIds: string[] }
+  proposal?: { title: string; sourceIds: string[]; remindAt?: string }
   tokens: number | null
   calls: number
 }

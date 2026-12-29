@@ -127,15 +127,19 @@ export async function decide(
       return { cancelled: true }
     }
     if (!row.verified) throw new HttpError(409, '请先核对录音原话')
+    const remindAt = row.result?.proposal?.remindAt ?? null
     const accepted = await c.query(
-      "UPDATE nota_runs SET proposal='confirmed' WHERE id=$1 AND proposal='pending' AND expires>clock_timestamp()",
-      [id],
+      `UPDATE nota_runs SET proposal='confirmed'
+       WHERE id=$1 AND proposal='pending' AND expires>clock_timestamp()
+       AND ($2::timestamptz IS NULL OR $2>clock_timestamp())`,
+      [id, remindAt],
     )
     if (!accepted.rowCount) throw new HttpError(409, '提议无效、已放弃或已过期')
     return (
-      await c.query('INSERT INTO nota_todos(run,title) VALUES($1,$2) RETURNING *', [
+      await c.query('INSERT INTO nota_todos(run,title,remind_at) VALUES($1,$2,$3) RETURNING *', [
         id,
         row.result.proposal.title,
+        remindAt,
       ])
     ).rows[0]
   })

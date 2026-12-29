@@ -1,6 +1,6 @@
 # Nota
 
-将语音和文字整理成摘要与待办。用户可以检索自己的对话、回听原录音、核对引用，确认后再创建待办。
+把语音和文字整理成摘要、待办和提醒。用户可以查询自己的对话、回听录音、核对引用，并在 iPhone 上接收定时通知。
 
 ## 本地运行
 
@@ -17,7 +17,7 @@ pnpm dev
 
 ## 架构与取舍
 
-React 客户端通过 Fastify 提交任务。[LangGraph](packages/agent/graph.ts) 负责调度，模型按需检索原话或拟建待办。服务端核验引用，用户确认后写入待办。PostgreSQL 同时保存对话、任务和额度，利用事务防止并发超额，省去独立队列服务。
+网页和手机通过 Fastify 提交任务。[Vercel AI SDK](packages/agent/run.ts) 驱动工具调用，服务端校验权限、原话与时间。待办和提醒经本人确认后保存，iOS 在本机安排通知。PostgreSQL 用事务管理队列和额度，省去独立队列服务。
 
 ## 项目结构
 
@@ -30,7 +30,11 @@ apps/
 ├── studio/    Agent 工作台
 └── lab/       评测平台
 packages/
-├── agent/     Agent 流程、工具与模型接入
+├── agent/
+│   ├── run.ts      AI SDK 执行入口
+│   ├── tools/      查询历史、创建待办、设置提醒
+│   ├── providers/  模型适配与离线规则
+│   └── reminders/  提醒时间解析与校验
 ├── memory/    对话检索
 ├── speech/    音频、转写与声纹
 ├── database/  数据表、连接与事务

@@ -131,7 +131,7 @@ test('工作台 · 配置按账号隔离，试运行无副作用，队列冻结�
   ).data
   assert.deepEqual(
     new Set(workflows.notes.nodes),
-    new Set(['__start__', 'model', 'search_notes', 'create_todo', '__end__']),
+    new Set(['__start__', 'model', 'search_notes', 'create_todo', 'set_reminder', '__end__']),
   )
   assert.deepEqual(
     new Set(workflows.vocabulary.nodes),
@@ -145,8 +145,17 @@ test('工作台 · 配置按账号隔离，试运行无副作用，队列冻结�
     }
   }
   const fromModel = workflows.notes.edges.filter((e) => e.source === 'model')
-  assert.equal(fromModel.length, 3)
+  assert.deepEqual(fromModel.map((e) => e.target).sort(), [
+    '__end__',
+    'create_todo',
+    'search_notes',
+    'set_reminder',
+  ])
   assert.ok(fromModel.every((e) => e.conditional))
+  assert.deepEqual(
+    workflows.notes.edges.filter((e) => e.source === 'set_reminder'),
+    [{ source: 'set_reminder', target: '__end__', conditional: false }],
+  )
   assert.deepEqual(
     workflows.notes.edges.find((e) => e.source === 'search_notes'),
     {
@@ -176,6 +185,16 @@ test('工作台 · 配置按账号隔离，试运行无副作用，队列冻结�
     input: '明天要去取快递，先别建待办，只记一下。',
   })
   assert.deepEqual(simple.data.path, ['model'])
+  const meeting = { ...sample, input: '提醒我明天晚上10点和合伙人开会。', history: '' }
+  const reminder = await send('studio/test', meeting)
+  assert.equal(reminder.status, 200)
+  assert.deepEqual(reminder.data.path, ['model', 'set_reminder'])
+  assert.match(reminder.data.proposal.title, /合伙人.*开会/)
+  assert.match(reminder.data.proposal.remindAt, /T14:00:00\.000Z$/)
+  assert.equal(reminder.data.events[0].remindAt, reminder.data.proposal.remindAt)
+  const previous = { ...meeting.agent, tools: ['search_notes', 'create_todo'] }
+  assert.equal((await send('studio/test', { ...meeting, agent: previous })).status, 422)
+  assert.deepEqual((await send('state')).data.todos, [])
   assert.equal(
     (await send('studio/test', { ...sample, agent: { ...sample.agent, rounds: 1 } })).status,
     422,
@@ -190,4 +209,44 @@ test('工作台 · 配置按账号隔离，试运行无副作用，队列冻结�
   assert.match(data.runs[0].failure, /未授权/)
   assert.equal(data.todos.length, 0)
   assert.equal(data.used, 0)
+})
+
+test('工具失败停止模型循环，保留原始失败原因', async () => {
+  const path: string[] = []
+  const failure = new Error('临时查询失败')
+  await assert.rejects(
+    runAgent(
+      '查北辰',
+      '测试',
+      localModel(),
+      async () => {
+        throw failure
+      },
+      { path },
+    ),
+    (error) => error === failure,
+  )
+  assert.deepEqual(path, ['model', 'search_notes'])
+  await assert.rejects(
+    runAgent(
+      '建一条待办',
+      '测试',
+      async () => ({
+        message: {
+          tool_calls: [
+            {
+              type: 'function',
+              id: 'fake',
+              function: {
+                name: 'create_todo',
+                arguments: JSON.stringify({ title: '发货', source_ids: ['fake'] }),
+              },
+            },
+          ],
+        },
+      }),
+      async () => [],
+    ),
+    /引用缺失或未经检索/,
+  )
 })

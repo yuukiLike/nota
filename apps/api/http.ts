@@ -146,21 +146,22 @@ export function createAPI(
     mobileOrigin,
     demo ? [] : Object.keys(demoUsers),
   )
+  const searchHistory = async (req: FastifyRequest, owner: string) => {
+    const { query, filter, before } = z
+      .object({
+        query: z.string().trim().max(2000),
+        filter: z.enum(['all', 'starred', 'pending', 'audio']).default('all'),
+        before: z.string().uuid().optional(),
+      })
+      .strict()
+      .parse(req.body)
+    return historyPage(pool, owner, query, filter, before)
+  }
+  app.post('/api/nota/history/search', async (req) => searchHistory(req, await auth(req)))
   if (!mobileOrigin) {
     registerStudio(app, pool, browser, engine.system)
     registerVocabulary(app, pool, browser, previewReceipt)
-    app.post('/api/history/search', async (req) => {
-      const owner = await browser(req)
-      const { query, filter, before } = z
-        .object({
-          query: z.string().trim().max(2000),
-          filter: z.enum(['all', 'starred', 'pending', 'audio']),
-          before: z.string().uuid().optional(),
-        })
-        .strict()
-        .parse(req.body)
-      return historyPage(pool, owner, query, filter, before)
-    })
+    app.post('/api/history/search', async (req) => searchHistory(req, await browser(req)))
     app.patch('/api/history/:id', async (req) => {
       const owner = await browser(req)
       const { id } = params.parse(req.params)
