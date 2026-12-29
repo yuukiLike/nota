@@ -29,3 +29,5 @@ jobs:
       - run: pnpm build:mobile
       - run: pipx install uv==0.9.30
       - run: pnpm firmware build
+      - run: uv run --locked python -m unittest test_flash
+        working-directory: firmware

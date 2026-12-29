@@ -22,7 +22,7 @@
     "check": "pnpm typecheck && pnpm test && pnpm build && pnpm smoke && pnpm proof && pnpm test:web",
     "format": "prettier --write apps examples packages tests scripts firmware/cli.ts",
     "bridge": "node --import tsx --import ./scripts/env.mjs apps/bridge/main.ts",
-    "firmware": "tsx firmware/cli.ts",
+    "firmware": "node --import tsx --import ./scripts/env.mjs firmware/cli.ts",
     "mobile": "pnpm --filter @nota/mobile start",
     "build:mobile": "pnpm --filter @nota/mobile build",
     "suno": "node --import tsx packages/suno/cli.ts",
@@ -51,6 +51,7 @@
     "playwright": "1.63.0",
     "prettier": "3.6.2",
     "tsx": "4.23.15",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "zod": "4.6.7"
   }
 }
