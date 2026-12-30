@@ -9,6 +9,10 @@ fixtures/private/
 .DS_Store
 *.tsbuildinfo
 
-.expo/
-/apps/mobile/ios/
+/apps/mobile/ios/Pods/
+/apps/mobile/ios/build/
+/apps/mobile/ios/.xcode.env.local
+/apps/mobile/ios/**/xcuserdata/
+/apps/mobile/ios/**/*.xcuserstate
+/apps/mobile/ios/**/*.xcworkspace/xcshareddata/
 .pio/

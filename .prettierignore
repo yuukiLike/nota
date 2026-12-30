@@ -3,6 +3,6 @@ node_modules
 .nota
 reports
 fixtures/private
-.expo
+apps/mobile/ios/
 .pio
 .venv

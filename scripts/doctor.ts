@@ -83,7 +83,7 @@ if (env.NOTA_VOICE === '1') {
 try {
   checkProxyOrigins(env.NOTA_MOBILE_ORIGIN || undefined, env.NOTA_BRIDGE_ORIGIN || undefined)
   const proxy = '已配置 · 请检查同机 HTTPS 反向代理'
-  report('手机入口', env.NOTA_MOBILE_ORIGIN ? proxy : '本机模拟器或 Android USB · pnpm mobile')
+  report('手机入口', env.NOTA_MOBILE_ORIGIN ? proxy : 'iOS 模拟器 · pnpm mobile:ios')
   report('远程 ATOM 入口', env.NOTA_BRIDGE_ORIGIN ? proxy : '未启用')
   bridgeUrl()
   report('硬件桥接', env.NOTA_BRIDGE_URL ? '连接远程 Nota' : '连接本机 Nota')

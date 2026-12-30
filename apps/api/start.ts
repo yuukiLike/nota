@@ -33,7 +33,7 @@ checkProxyOrigins(publicUrl, bridgeOrigin)
 const voice = process.env.NOTA_VOICE === '1' ? localVoice() : undefined
 const db = await openDatabase()
 const pool = poolFor(db.connectionString)
-const mac = process.env.NOTA_MAC === '1' ? macExport(pool, macOwner) : undefined
+const mac = process.env.NOTA_MAC === '1' ? macExport(pool, macOwner, users !== demoUsers) : undefined
 const api = createAPI(pool, engine, users, true, {
   voice,
   publicUrl,

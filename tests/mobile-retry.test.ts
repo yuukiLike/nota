@@ -18,7 +18,7 @@ function recording(): Recording {
   }
 }
 
-// Node stand-in for Expo's native AES-GCM and app-local storage, shared by
+// Node stand-in for the native AES-GCM implementation and app-local storage, shared by
 // successive instances as if the process had been killed and started again.
 function phone() {
   let bytes: Buffer | undefined

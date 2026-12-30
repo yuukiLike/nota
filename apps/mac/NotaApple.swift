@@ -57,20 +57,23 @@ private struct NotaApple {
         let destinationID = target.calendarIdentifier
         let name = target.title
         let account = target.source?.title ?? ""
-        let label = kind == .event ? "日历" : "清单"
-        let alert = NSAlert()
-        alert.messageText = kind == .event ? "添加到 Apple 日历？" : "存入 Apple 提醒事项？"
-        alert.informativeText = [
-            request.title, schedule.summary, "",
-            "默认\(label)　\(name)", account.isEmpty ? "" : "账户　\(account)",
-            "此\(label)可能已共享。仅导出一次，后续改动请分别更新。"
-        ].joined(separator: "\n")
-        let cancel = alert.addButton(withTitle: "取消")
-        cancel.keyEquivalent = "\r"
-        alert.addButton(withTitle: "确认写入").keyEquivalent = ""
-        alert.window.defaultButtonCell = cancel.cell as? NSButtonCell
-        app.activate()
-        guard alert.runModal() == .alertSecondButtonReturn else { return .failed("已取消，未写入 Apple。") }
+        // Only the signed-in Mac calendar button confirms the destination on the web.
+        if request.action != .addCalendar || kind != .event {
+            let label = kind == .event ? "日历" : "清单"
+            let alert = NSAlert()
+            alert.messageText = kind == .event ? "添加到 Apple 日历？" : "存入 Apple 提醒事项？"
+            alert.informativeText = [
+                request.title, schedule.summary, "",
+                "默认\(label)　\(name)", account.isEmpty ? "" : "账户　\(account)",
+                "此\(label)可能已共享。仅导出一次，后续改动请分别更新。"
+            ].joined(separator: "\n")
+            let cancel = alert.addButton(withTitle: "取消")
+            cancel.keyEquivalent = "\r"
+            alert.addButton(withTitle: "确认写入").keyEquivalent = ""
+            alert.window.defaultButtonCell = cancel.cell as? NSButtonCell
+            app.activate()
+            guard alert.runModal() == .alertSecondButtonReturn else { return .failed("已取消，未写入 Apple。") }
+        }
 
         guard !schedule.expired else { return .failed("日程或提醒时间已过。") }
         guard let current = store.destination(kind), current.allowsContentModifications,

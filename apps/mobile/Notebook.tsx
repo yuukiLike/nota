@@ -5,15 +5,14 @@ import {
   FlatList,
   Keyboard,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   Text,
   TextInput,
   View,
 } from 'react-native'
-import { randomUUID } from 'expo-crypto'
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
+import NativeNota from './specs/NativeNota'
+import { usePlayback } from './usePlayback'
 import {
   ApiError,
   NotaClient,
@@ -110,23 +109,20 @@ function Reminder({
   enable: () => void
 }) {
   const retry = status === 'failed' || status === 'denied'
-  const message =
-    !reminders && status !== 'other'
-      ? '本机不支持定时通知'
-      : {
-          scheduled: '已安排本机通知',
-          unconfirmed: '已安排本机通知，归属待核对',
-          other: '已指定其他手机提醒',
-          failed: '未能核实本机通知，请重试',
-          denied: '请在系统设置中允许通知，再重试',
-          off: '本机通知未开启',
-          elapsed: '提醒时间已过',
-        }[status ?? 'off']
+  const message = {
+    scheduled: '已安排本机通知',
+    unconfirmed: '已安排本机通知，归属待核对',
+    other: '已指定其他手机提醒',
+    failed: '未能核实本机通知，请重试',
+    denied: '请在系统设置中允许通知，再重试',
+    off: '本机通知未开启',
+    elapsed: '提醒时间已过',
+  }[status ?? 'off']
   return (
     <View style={ui.quote}>
       <Text style={ui.label}>{formatReminderTime(time)} · 上海时间</Text>
       <Text style={ui.muted}>{done ? '待办已完成' : '电脑已保存 · ' + message}</Text>
-      {!done && reminders && (retry || status === 'off' || status === 'other') && (
+      {!done && (retry || status === 'off' || status === 'other') && (
         <View style={ui.row}>
           {status === 'denied' && (
             <Button
@@ -169,7 +165,7 @@ function Note({
   const remindAt = run.result?.proposal?.remindAt
   const calendar = run.result?.proposal?.calendar
   const canVerify = !run.verified && run.state === 'ready' && run.proposal !== 'pending'
-  const nativeCalendar = !!calendar && !!apple
+  const nativeCalendar = !!calendar
   return (
     <View style={ui.card}>
       <View style={[ui.row, ui.spread]}>
@@ -210,10 +206,7 @@ function Note({
         <>
           <Text style={ui.muted}>
             {!run.verified && '保存时一并确认录音原话。'}
-            {remindAt &&
-              (reminders
-                ? '「确认提醒」会申请 Nota 本机通知。提醒内容可能显示在锁定屏幕上。'
-                : '本机不支持定时通知。')}
+            {remindAt && '「确认提醒」会申请 Nota 本机通知。提醒内容可能显示在锁定屏幕上。'}
             {run.expires && date(run.expires) + ' 前有效'}
           </Text>
           {nativeCalendar && <AppleExport calendar disabled={disabled} save={() => decide('apple')} />}
@@ -251,7 +244,7 @@ export default function Notebook({
   const [retry, setRetry] = useState<Recording | 'unreadable' | null>()
   const [retryInfo, setRetryInfo] = useState('')
   const voice = useVoice((recording) => {
-    const recordingId = randomUUID()
+    const recordingId = NativeNota.randomUUID()
     setDraft((previous) => ({ ...previous, ...recording, recordingId }))
   })
   const [working, setBusy] = useState(false)
@@ -263,10 +256,8 @@ export default function Notebook({
   const tasks = view === 'tasks'
   const browsing = view === 'history'
   const [local, setLocal] = useState<ReminderState>({ byRun: {}, warning: '' })
-  const [playing, setPlaying] = useState('')
+  const { playing, play, stop } = usePlayback(client, setError)
   const [active, setActive] = useState(() => AppState.currentState === 'active')
-  const player = useAudioPlayer(null, { allowsExternalPlayback: false })
-  const audio = useAudioPlayerStatus(player)
   const sending = useRef(false)
   const pending = useRef<{ draft: Draft; key: string } | null>(null)
   const sync = useRef<ReturnType<typeof watchForeground>>(undefined)
@@ -337,8 +328,7 @@ export default function Notebook({
   useEffect(() => {
     if (!active) {
       setState(undefined)
-      player.pause()
-      setPlaying('')
+      stop()
       return
     }
     if (leaving.current) return
@@ -359,31 +349,7 @@ export default function Notebook({
       sync.current?.stop()
       sync.current = undefined
     }
-  }, [active, client, fail, reloadHistory, player])
-
-  useEffect(() => {
-    if (audio.didJustFinish) setPlaying('')
-  }, [audio.didJustFinish])
-  useEffect(() => {
-    if (!playing || audio.isLoaded) return
-    const timer = setTimeout(() => {
-      player.pause()
-      setPlaying('')
-      setError('无法读取录音，请刷新连接后重试。')
-    }, 10000)
-    return () => clearTimeout(timer)
-  }, [playing, audio.isLoaded, player])
-
-  function play(id: string) {
-    if (playing === id) {
-      player.pause()
-      setPlaying('')
-      return
-    }
-    player.replace(client.audio(id))
-    setPlaying(id)
-    player.play()
-  }
+  }, [active, client, fail, reloadHistory, stop])
 
   async function perform(work: () => Promise<void>, waitForRefresh = true) {
     if (sending.current || leaving.current) return
@@ -446,7 +412,7 @@ export default function Notebook({
     Keyboard.dismiss()
     void perform(async () => {
       // A lost HTTP response must not spend a second slot for the same draft.
-      if (pending.current?.draft !== draft) pending.current = { draft, key: randomUUID() }
+      if (pending.current?.draft !== draft) pending.current = { draft, key: NativeNota.randomUUID() }
       const key = pending.current.key
       if (draft.wav) {
         if (!processing || !draft.recordingId) return
@@ -491,7 +457,7 @@ export default function Notebook({
     )
   }
   async function enableReminder(run: string, takeover = false) {
-    if (!reminders || leaving.current || AppState.currentState !== 'active') return
+    if (leaving.current || AppState.currentState !== 'active') return
     const snapshot = await client.state()
     if (leaving.current || AppState.currentState !== 'active') return
     const status = await reminders.enable(snapshot.todos, run, client, takeover)
@@ -506,7 +472,7 @@ export default function Notebook({
     }))
   }
   async function saveApple(run: string, calendar: boolean, recover = false) {
-    if (!apple || leaving.current || AppState.currentState !== 'active') return
+    if (leaving.current || AppState.currentState !== 'active') return
     try {
       const snapshot = await client.state()
       if (leaving.current || AppState.currentState !== 'active') return
@@ -531,7 +497,7 @@ export default function Notebook({
         // EventKit already has the alarm, even when the final receipt is lost.
         mark('here')
         if (todo.remind_at)
-          await reminders?.cancel(run, 'apple').catch(() =>
+          await reminders.cancel(run, 'apple').catch(() =>
             setLocal((old) => ({
               ...old,
               warning: '未能取消 Nota 本机通知，可能重复响起，请刷新核对。',
@@ -598,11 +564,22 @@ export default function Notebook({
     <View style={{ gap: 16 }}>
       <View style={[ui.row, ui.spread]}>
         <Brand />
-        <Button label="断开连接" disabled={busy} onPress={disconnect} />
+        <View style={ui.row}>
+          <Button
+            label="刷新"
+            disabled={busy}
+            onPress={() => {
+              setError('')
+              void sync.current?.refresh(true)
+            }}
+          />
+          <Button label="断开连接" disabled={busy} onPress={disconnect} />
+        </View>
       </View>
-      <View style={{ gap: 4 }}>
+      <View style={{ gap: 8 }}>
         <Text style={ui.muted}>
-          {connection.owner} · {state ? '今天已用 ' + state.used + ' / 10 次' : '正在连接服务'}
+          {connection.owner} ·{' '}
+          {state ? '今日剩余 ' + Math.max(0, 10 - state.used) + ' / 10 次' : '正在连接服务'}
         </Text>
         <Text style={ui.title}>{tasks ? '我的待办' : browsing ? '对话记录' : '随手记'}</Text>
       </View>
@@ -613,30 +590,17 @@ export default function Notebook({
           disabled={busy}
           onPress={() => setView('notes')}
         />
-        <Button primary={browsing} label="历史" disabled={busy} onPress={() => setView('history')} />
+        <Button primary={browsing} label="对话记录" disabled={busy} onPress={() => setView('history')} />
         <Button
           primary={tasks}
           disabled={busy}
           label={'待办 · ' + todos.filter((t) => !t.done).length}
           onPress={() => setView('tasks')}
         />
-        <Button
-          label="刷新"
-          disabled={busy}
-          onPress={() => {
-            setError('')
-            void sync.current?.refresh(true)
-          }}
-        />
       </View>
       <ErrorText message={error} />
       <ErrorText message={syncError} />
       <ErrorText message={local.warning} />
-      {Platform.OS === 'ios' &&
-        !apple &&
-        (todos.length > 0 || state?.runs.some((r) => r.proposal === 'pending')) && (
-          <Text style={ui.muted}>写入 Apple 提醒事项或日历需要安装 Nota 的 iOS 原生版。</Text>
-        )}
       {browsing && <ErrorText message={history.error} />}
       {browsing && (
         <TextInput
@@ -644,7 +608,7 @@ export default function Notebook({
           style={ui.field}
           maxLength={2000}
           placeholder="搜索原话、摘要和待办"
-          placeholderTextColor="#71817b"
+          placeholderTextColor="#858077"
           clearButtonMode="while-editing"
           returnKeyType="search"
           editable={!busy}
@@ -702,7 +666,16 @@ export default function Notebook({
       {state && device && view === 'notes' && (
         <View style={ui.card}>
           <TextInput
-            style={[ui.body, { minHeight: 90, textAlignVertical: 'top' }]}
+            style={[
+              ui.body,
+              {
+                minHeight: 104,
+                textAlignVertical: 'top',
+                borderBottomWidth: 1,
+                borderBottomColor: '#d7dee8',
+                lineHeight: 30,
+              },
+            ]}
             multiline
             maxLength={2000}
             accessibilityLabel="便签原话"
@@ -711,9 +684,9 @@ export default function Notebook({
                 ? device.asr
                   ? '留空可自动转写，或填写原话'
                   : '请填入刚才说的原话'
-                : '记下想法，或请我帮你建条待办…'
+                : '有问题就问，也可以录音。'
             }
-            placeholderTextColor="#71817b"
+            placeholderTextColor="#858077"
             value={draft.text}
             editable={!busy && (!draft.wav || !!draft.duration)}
             onChangeText={(text) => setDraft({ ...draft, text })}
@@ -723,7 +696,9 @@ export default function Notebook({
               <Text style={ui.subtitle}>
                 {voice.phase === 'recording'
                   ? '正在录音 · 还剩 ' + voice.remaining + ' 秒'
-                  : '正在准备麦克风…'}
+                  : voice.phase === 'finishing'
+                    ? '正在处理录音…'
+                    : '正在准备麦克风…'}
               </Text>
               <View style={ui.row}>
                 <Button
@@ -784,8 +759,12 @@ export default function Notebook({
               </Text>
             </>
           )}
-          <Text style={ui.muted}>提交后由{device.model}处理，使用 1 次额度。</Text>
-          {exhausted && <Text style={ui.muted}>今天的额度已用完，上海时间零点恢复。</Text>}
+          <Text style={ui.muted}>
+            {exhausted
+              ? '该账号今日 10 次已用完，上海时间零点恢复。所有设备共用额度。'
+              : `提交后由${device.model}处理，使用 1 次额度。`}
+          </Text>
+          {exhausted && !!state.quotaHint && <Text style={ui.muted}>{state.quotaHint}</Text>}
           {!voice.active && (
             <View style={[ui.row, ui.spread]}>
               {!draft.wav && retry === null && (
@@ -794,8 +773,7 @@ export default function Notebook({
                   disabled={busy || (exhausted && !localAsr)}
                   onPress={() => {
                     Keyboard.dismiss()
-                    player.pause()
-                    setPlaying('')
+                    stop()
                     void voice.start()
                   }}
                 />
@@ -804,12 +782,12 @@ export default function Notebook({
                 <Button label="清空" disabled={busy} onPress={() => setDraft({ text: '' })} />
               ) : retry === null ? (
                 <Button
-                  label="试用录音样本"
+                  label="录音样本"
                   disabled={busy}
                   onPress={() =>
                     perform(async () => {
                       const sample = await client.example('direct')
-                      setDraft({ ...sample, recordingId: randomUUID() })
+                      setDraft({ ...sample, recordingId: NativeNota.randomUUID() })
                     }, false)
                   }
                 />
@@ -831,7 +809,7 @@ export default function Notebook({
       )}
       {state && (
         <Text style={ui.subtitle}>
-          {tasks ? '待办清单' : browsing ? (hasQuery ? '搜索结果' : '全部对话') : '最近记录'}
+          {tasks ? '待办清单' : browsing ? (hasQuery ? '搜索结果' : '全部对话') : '最近对话'}
         </Text>
       )}
     </View>
@@ -886,7 +864,7 @@ export default function Notebook({
                   await client.toggle(item.id, !item.done)
                   if (item.remind_at && !item.done)
                     await reminders
-                      ?.cancel(item.run)
+                      .cancel(item.run)
                       .catch(() =>
                         setLocal((old) => ({ ...old, warning: '未能取消本机通知，请刷新重试。' })),
                       )
@@ -898,7 +876,7 @@ export default function Notebook({
                 style={[
                   ui.body,
                   { flex: 1 },
-                  item.done && { textDecorationLine: 'line-through', color: '#52655e' },
+                  item.done && { textDecorationLine: 'line-through', color: '#66625b' },
                 ]}
               >
                 {item.title}

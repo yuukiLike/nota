@@ -15,14 +15,20 @@ import {
 } from 'lucide-react'
 import { time, request, message } from '@nota/ui'
 import { citationTitle, formatReminderTime, type Run, type State } from '@nota/client'
+import { canSaveApple } from '@nota/client/apple'
 import { CompareVoice } from './Devices.tsx'
 import { CalendarTime, ReminderTime, reminderHint } from './Reminder.tsx'
+
+export type RunAction = (
+  run: Run,
+  action: 'audio' | 'verify' | 'cancel' | 'confirm' | 'calendar',
+) => Promise<void>
 
 function status(r: Run) {
   if (r.state === 'failed') return '处理失败'
   if (r.state !== 'ready') return '处理中'
   if (r.proposal === 'pending') return '待确认'
-  if (!r.verified) return '待核对'
+  if (!r.verified && !r.proposal) return '待核对'
   if (r.proposal === 'confirmed' && r.result?.proposal?.remindAt) return '已保存'
   if (r.proposal)
     return ({ confirmed: '已创建', cancelled: '已放弃', expired: '已过期' } as Record<string, string>)[
@@ -33,6 +39,7 @@ function status(r: Run) {
 }
 export function RunItem({
   r,
+  data,
   act,
   retry,
   voiceOwner,
@@ -41,13 +48,26 @@ export function RunItem({
   voiceOwner?: string
   star?: { active: boolean; toggle: () => void }
   r: Run
-  act: (route: string) => void
+  data: State
+  act: RunAction
   retry: (v: string) => void
 }) {
   const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState<'calendar' | 'confirm' | 'cancel'>()
+  async function choose(action: 'calendar' | 'confirm' | 'cancel') {
+    if (saving) return
+    setSaving(action)
+    try {
+      await act(r, action)
+    } finally {
+      setSaving(undefined)
+    }
+  }
   const pending = r.proposal === 'pending'
   const remindAt = r.result?.proposal?.remindAt
   const calendar = r.result?.proposal?.calendar
+  const macCalendar = !!calendar && data.mac
+  const todo = calendar && r.proposal === 'confirmed' ? data.todos.find((item) => item.run === r.id) : undefined
   const loading = ['running', 'queued'].includes(r.state)
   const Icon = loading
     ? LoaderCircle
@@ -111,7 +131,7 @@ export function RunItem({
             <button
               className="soft bad"
               onClick={() => {
-                if (window.confirm('永久删除这条便签的录音？文字、引用和待办会保留。')) act('audio')
+                if (window.confirm('永久删除这条便签的录音？文字、引用和待办会保留。')) act(r, 'audio')
               }}
             >
               删除这段录音
@@ -149,9 +169,9 @@ export function RunItem({
           </button>
         </div>
       )}
-      {!r.verified && r.state === 'ready' && (
+      {!r.verified && r.state === 'ready' && (!r.proposal || (open && !pending)) && (
         <div className="actions row wrap">
-          <button className="secondary" onClick={() => act('verify')}>
+          <button className="secondary" onClick={() => act(r, 'verify')}>
             原话无误
           </button>
           {voiceOwner && r.audio && <CompareVoice owner={voiceOwner} runId={r.id} />}
@@ -163,16 +183,30 @@ export function RunItem({
           (r.proposal === 'confirmed' && (open || !star) && Date.parse(remindAt) > Date.now())) && (
           <p className="inset sub">{reminderHint}</p>
         )}
-      {calendar && pending && (
-        <p className="inset sub">确认后存入 Nota 待办，可另存到 Apple 日历。不会发送邀请。</p>
+      {pending && (!r.verified || calendar) && (
+        <div className="inset sub row wrap">
+          <span>
+            {!r.verified && '保存时一并确认录音原话。'}
+            {calendar && (macCalendar
+              ? '默认日历可能已共享。不会发送邀请。'
+              : '日程保存在 Nota，可另存到 Apple 日历。')}
+          </span>
+          {!r.verified && voiceOwner && r.audio && <CompareVoice owner={voiceOwner} runId={r.id} />}
+        </div>
       )}
       {pending && (
         <div className="actions row wrap">
-          <button className="primary" disabled={!r.verified} onClick={() => act('confirm')}>
+          {macCalendar && (
+            <button className="primary" disabled={!!saving} onClick={() => choose('calendar')}>
+              <Check />
+              {saving === 'calendar' ? '正在添加…' : '添加到 Apple 日历'}
+            </button>
+          )}
+          <button className={macCalendar ? 'secondary' : 'primary'} disabled={!!saving} onClick={() => choose('confirm')}>
             <Check />
-            {calendar ? '确认日程' : remindAt ? '确认提醒' : '确认创建'}
+            {macCalendar ? '仅存 Nota' : calendar ? '确认日程' : remindAt ? '确认提醒' : '确认创建'}
           </button>
-          <button className="secondary" onClick={() => act('cancel')}>
+          <button className="soft" disabled={!!saving} onClick={() => choose('cancel')}>
             放弃
           </button>
           <small className="row">
@@ -184,6 +218,24 @@ export function RunItem({
           </small>
         </div>
       )}
+      {todo && (
+        <div className="actions row wrap">
+          {saving === 'calendar' ? (
+            <small role="status">正在添加到 Apple 日历…</small>
+          ) : todo.apple === 'saved' ? (
+            <small role="status">已添加到 Apple 日历</small>
+          ) : (
+            <>
+              <small>{todo.apple === 'other' ? '请在原设备上核对日历写入结果' : '已存入 Nota'}</small>
+              {macCalendar && canSaveApple(todo) && (
+                <button className="secondary" disabled={!!saving} onClick={() => choose('calendar')}>
+                  {todo.apple === 'here' ? '核对导出结果' : '添加到 Apple 日历'}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </article>
   )
 }
@@ -193,7 +245,7 @@ type Props = {
   data: State
   voiceOwner?: string
   retry: (input: string) => void
-  act: (id: string, route: string) => void
+  act: RunAction
   update: (url: string, body: object, method: string) => Promise<void>
 }
 
@@ -315,7 +367,8 @@ export function Conversations({ data, voiceOwner, retry, act, update }: Props) {
               r={r}
               retry={retry}
               voiceOwner={voiceOwner}
-              act={(route) => act(r.id, route)}
+              data={data}
+              act={act}
               star={{
                 active: r.starred,
                 toggle: () => void update('history/' + r.id, { starred: !r.starred }, 'PATCH'),

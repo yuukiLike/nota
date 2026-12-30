@@ -42,11 +42,11 @@ async function invoke(input: string) {
   })
 }
 
-export function macDriver(send = invoke): AppleDriver {
+export function macDriver(send = invoke, directCalendar = false): AppleDriver {
   async function execute({ title, remind_at, calendar }: Todo, id?: string) {
     const json = await send(
       JSON.stringify({
-        action: id ? 'verify' : 'write',
+        action: id ? 'verify' : calendar && directCalendar ? 'addCalendar' : 'write',
         title,
         remindAt: remind_at,
         calendar,
@@ -66,15 +66,15 @@ export function macDriver(send = invoke): AppleDriver {
   }
 }
 
-export function macExport(pool: Pool, owner: string) {
+export function macExport(pool: Pool, owner: string, directCalendar = false) {
   if (process.platform !== 'darwin') throw Error('本机 Apple 写入需要 macOS 14 或更高版本')
   const id = identity()
-  const writer = new AppleWriter(macDriver(), {
+  const writer = new AppleWriter(macDriver(invoke, directCalendar), {
     get: (key) => readFile(new URL(key, dir), 'utf8').catch(() => null),
     set: (key, value) => writeFile(new URL(key, dir), value, { mode: 0o600, flag: 'wx' }),
     remove: (key) => unlink(new URL(key, dir)),
   })
-  return macSession(pool, owner, id, writer)
+  return { ...macSession(pool, owner, id, writer), directCalendar }
 }
 
 export function macSession(pool: Pool, owner: string, id: string, writer: AppleWriter) {

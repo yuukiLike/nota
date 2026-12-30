@@ -1,4 +1,14 @@
-import type { ReminderScheduler } from './reminders'
+import { ReminderScheduler } from './reminders'
+import NativeApple from './specs/NativeApple'
 
-// Metro resolves notifications.ios.ts on iOS. Other platforms keep server-side reminders only.
-export const reminders: ReminderScheduler | undefined = undefined
+export const reminders = new ReminderScheduler({
+  async permission(request) {
+    const status = await NativeApple.notificationPermission(request)
+    if (status === 'allowed' || status === 'undecided') return status
+    return 'denied'
+  },
+  pending: () => NativeApple.pendingNotifications(),
+  schedule: (id, title, date) => NativeApple.scheduleNotification(id, title, date.getTime()),
+  cancel: (id) => NativeApple.cancelNotification(id),
+  dismissDelivered: (prefix) => NativeApple.dismissDelivered(prefix),
+})

@@ -493,12 +493,12 @@ export default function Devices({ account, refresh, demo, mobileUrl, close, upda
             ) : (
               <ol className="sub">
                 <li>
-                  运行 <code>pnpm mobile</code>，打开手机应用。
+                  运行 <code>pnpm mobile:ios</code>，打开 Nota。
                 </li>
                 <li>
                   填入 <code>{mobileUrl || location.origin}</code> 和配对码。
                   {!mobileUrl &&
-                    '本机地址仅适用于 iOS 模拟器或经 USB 端口转发的 Android。真机无线连接需配置 HTTPS。'}
+                    '本机地址仅适用于 iOS 模拟器。iPhone 真机请使用 HTTPS。'}
                 </li>
                 <li>核对账号后，试用录音样本并提交。</li>
               </ol>

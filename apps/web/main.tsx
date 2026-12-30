@@ -19,8 +19,8 @@ import {
   LogOut,
 } from 'lucide-react'
 import { Brand, Modal, Failure, request, message } from '@nota/ui'
-import type { State } from '@nota/client'
-import { Conversations, RunItem } from './Conversations.tsx'
+import type { State, Todo } from '@nota/client'
+import { Conversations, RunItem, type RunAction } from './Conversations.tsx'
 import { reminderHint } from './Reminder.tsx'
 import { TodoItem } from './TodoItem.tsx'
 import Devices, { type Voice } from './Devices.tsx'
@@ -259,8 +259,24 @@ function App() {
       refresh()
     })
   const voiceOwner = voice?.enabled && voice.enrolled ? data.owner : undefined
-  const act = (id: string, route: string) =>
-    update('nota/runs/' + id + '/' + route, {}, route === 'audio' ? 'DELETE' : 'POST')
+  const act: RunAction = (run, action) => {
+    const path = 'nota/runs/' + run.id + '/'
+    if (action !== 'confirm' && action !== 'calendar')
+      return update(path + action, {}, action === 'audio' ? 'DELETE' : 'POST')
+    const headers = { 'X-Nota-Account': encodeURIComponent(data.owner) }
+    return perform(async () => {
+      try {
+        const todo = await request<Todo>(path + 'confirm', run.verified ? {} : { verify: true }, { headers })
+        if (action === 'calendar' && currentOwner.current === data.owner) {
+          if (!todo.calendar || todo.run !== run.id) throw Error('请重新核对日程。')
+          await request('mac/todos/' + todo.id, {}, { headers })
+        }
+      } finally {
+        // A cancelled or interrupted Apple export still leaves the Nota item intact.
+        refresh()
+      }
+    })
+  }
   return (
     <div className={studio ? 'developer' : 'personal'}>
       {studio && (
@@ -369,7 +385,8 @@ function App() {
                     key={r.id}
                     retry={fill}
                     voiceOwner={voiceOwner}
-                    act={(route) => act(r.id, route)}
+                    data={data}
+                    act={act}
                   />
                 ))}
               </div>

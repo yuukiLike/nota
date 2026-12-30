@@ -25,7 +25,7 @@
     "bridge": "node --import tsx --import ./scripts/env.mjs apps/bridge/main.ts",
     "firmware": "node --import tsx --import ./scripts/env.mjs firmware/cli.ts",
     "mobile": "pnpm --filter @nota/mobile start",
-    "mobile:ios": "pnpm --filter @nota/mobile exec expo run:ios",
+    "mobile:ios": "pnpm --filter @nota/mobile ios",
     "mac": "bash apps/mac/build.sh && NOTA_MAC=1 pnpm dev",
     "build:mobile": "pnpm --filter @nota/mobile build",
     "suno": "node --import tsx packages/suno/cli.ts",

@@ -7,7 +7,7 @@ export type Recording = {
   processing: string
 }
 
-// The native driver stores only a random AES key in SecureStore. Its file
+// The native driver stores only a random AES key in the iOS Keychain. Its file
 // contains the nonce, ciphertext and authentication tag.
 export type RecordingStorage = {
   write: (plain: Uint8Array, scope: Uint8Array) => Promise<void>

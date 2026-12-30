@@ -114,7 +114,7 @@ export function createAPI(
     voice?: VoiceEngine
     devQuota?: boolean
     publicUrl?: string
-    mac?: { owner: string; id: string; save: (todo: Todo) => Promise<void> }
+    mac?: { owner: string; id: string; directCalendar?: boolean; save: (todo: Todo) => Promise<void> }
   } = {},
 ) {
   const demo = users === demoUsers
@@ -127,6 +127,7 @@ export function createAPI(
   const app = fastify({ bodyLimit: 450000 })
   const loginLimit = throttle(20)
   const devQuota = web && !proxyOrigin && options.devQuota && process.env.NODE_ENV !== 'production'
+  const quotaHint = '要继续测试，请在电脑上用同一账号打开「随手记」，点「今日剩余」旁的「重置」。'
   const localBrowser = (req: FastifyRequest) =>
     !proxyOrigin &&
     req.headers.authorization === undefined &&
@@ -190,7 +191,13 @@ export function createAPI(
     reply.header('Referrer-Policy', 'no-referrer')
   })
   app.setErrorHandler((error, req, reply) => {
-    if (error instanceof HttpError) return reply.code(error.status).send({ error: error.message })
+    if (error instanceof HttpError) {
+      const showReset =
+        devQuota && req.headers.authorization && error.status === 429 && req.routeOptions.url === '/api/nota/runs'
+      return reply.code(error.status).send({
+        error: showReset ? error.message + '。' + quotaHint : error.message,
+      })
+    }
     if (error instanceof SpeechError) {
       const status = { invalid: 400, insufficient: 422, unreadable: 409, unavailable: 503 }
       return reply.code(status[error.reason]).send({ error: error.message })
@@ -245,7 +252,8 @@ export function createAPI(
     app.post('/api/mac/todos/:id', async (req) => {
       const owner = await browser(req)
       const mac = localMac(req, owner)
-      if (!mac || req.headers.origin !== 'http://' + req.headers.host)
+      if (!mac || req.headers.origin !== 'http://' + req.headers.host ||
+          (mac.directCalendar && (demo || !req.headers['x-nota-account'])))
         throw new HttpError(403, '请从已连接此账号的本机 Mac 网页操作')
       empty.parse(req.body)
       const { id } = params.parse(req.params)
@@ -328,6 +336,7 @@ export function createAPI(
   app.get('/api/state', async (req) => {
     const { owner, id } = await identify(req)
     const snapshot = await state(pool, owner, id, localMac(req, owner)?.id)
+    if (devQuota && id && snapshot.used >= 10) return { ...snapshot, quotaHint }
     return devQuota && localBrowser(req) ? { ...snapshot, devQuota: true } : snapshot
   })
   const previewLimit = throttle(15)

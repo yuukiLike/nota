@@ -1,7 +1,7 @@
 import { ApiError } from '@nota/client'
 import { AppleNotWritten, type AppleDriver } from '@nota/client/apple'
 
-// Keep Expo's React Native global declarations out of the Node worker/test build.
+// Keep React Native global declarations out of the Node worker/test build.
 type Calendar = {
   requestCalendarPermissionsAsync(): Promise<{ granted: boolean }>
   requestRemindersPermissionsAsync(): Promise<{ granted: boolean }>

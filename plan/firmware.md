@@ -5,7 +5,7 @@
 | 对象 | 唯一依据 | 升级约束 |
 | --- | --- | --- |
 | 服务、网页、工作台 | Git 提交、`.node-version`、`packageManager` 和 `pnpm-lock.yaml` | 冻结安装，构建一次，整包发布。回退须兼容已迁移数据库 |
-| iOS / Android | `apps/mobile/app.json` 的版本与发行构建号 | 原生依赖变更走签名安装包，商店发行前补齐构建号与签名 |
+| iOS | `apps/mobile/ios/Nota.xcodeproj` 的版本与发行构建号 | 原生依赖变更走签名安装包，商店发行前补齐构建号与签名 |
 | 固件 | [version.h](../firmware/src/version.h) 的三段数字版本 | 每个版本、板型只允许一个镜像摘要。已发布的版本禁止覆盖 |
 | USB 协议与存储 | `NOTA/1` 与 `nota-usb-app0-v1` | 协议、启动槽或分区变化需单独迁移，不走本通道 |
 

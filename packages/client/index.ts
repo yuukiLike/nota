@@ -1,5 +1,5 @@
 export { wavHeader } from '@nota/speech/wav'
-// No Node imports at runtime. This module also ships in the Expo bundle.
+// No Node imports at runtime. This module also ships in the iOS bundle.
 import type { CalendarEvent, Result } from '@nota/agent/types'
 export type { CalendarEvent } from '@nota/agent/types'
 
@@ -64,6 +64,7 @@ export type State = {
   sources: DeviceSource[]
   mac?: boolean
   devQuota?: boolean
+  quotaHint?: string
 }
 export type Submission = { text?: string; wav?: string; recordingId?: string }
 // Protect relative dates in a pending recording. The server's own clock

@@ -1,25 +1,24 @@
 # 手机连接 Nota
 
-使用与 Expo SDK 58 匹配的 Expo Go 和合成样本体验。真实数据请使用[独立账号](security.md)和可信正式构建。
-
-写入真实的[Apple 提醒事项与日历](apple.md)需用 `pnpm mobile:ios` 代替下方的 Expo Go 步骤。
+手机端是独立的 iOS 应用，使用 React Native 和 Xcode。建议先用合成样本体验，真实数据请使用[独立账号](security.md)和可信正式构建。
 
 ## 首次连接
 
-1. 在项目根目录运行 `pnpm dev`，打开[本机 Nota](http://127.0.0.1:3000) 登录。按设备选好下方地址，另开终端运行 `pnpm mobile`。
-2. 按 `i` 打开 iOS 模拟器，按 `a` 打开 Android。无线真机连接同一可信 Wi-Fi，扫码打开应用。iPhone 真机需按 [Expo 指引](https://docs.expo.dev/get-started/start-developing/) 登录同一账号。
-3. 电脑点「设备与声纹 → 连接手机」，保持登录。手机填 **Nota 服务地址**，核对主机后输入 12 位一次性配对码。5 分钟内有效，重新生成会作废旧码。
-4. 核对账号和模型，点「试用录音样本 → 提交」，用 1 次额度。回听「买电池」，点「原话无误 → 确认创建」，勾选待办后在电脑页面核对同步结果。
+1. 在 Mac 上准备 Xcode、iOS 模拟器和 CocoaPods。在仓库根目录执行 `pnpm install --frozen-lockfile` 和 `(cd apps/mobile/ios && pod install)`。首次构建或更新原生依赖后需要安装 Pods。
+2. 运行 `pnpm dev`，打开[本机 Nota](http://127.0.0.1:3000) 登录。另开终端运行 `pnpm mobile:ios` 启动模拟器。若单独启动了 `pnpm mobile`（Metro），使用 `pnpm mobile:ios --no-packager`。也可以在 Xcode 中打开 `apps/mobile/ios/Nota.xcworkspace`，选择目标 iPhone 后运行。
+3. 电脑点「连接设备 → 连接手机」，保持登录。手机填 **Nota 服务地址**，核对主机和端口后输入 12 位一次性配对码。5 分钟内有效，重新生成会作废旧码。
+4. 核对账号和模型，点「录音样本 → 提交」，用 1 次额度。回听「买电池」，点「确认创建」，勾选待办后在电脑页面核对同步结果。
 
 - **iOS 模拟器**　安装 Xcode 和模拟器运行时，填 `http://127.0.0.1:3000`，端口跟随 `NOTA_PORT`。
-- **Android 模拟器或 USB 真机**　[启用 USB 调试](https://reactnative.dev/docs/running-on-device)，运行 `adb devices` 和 `adb reverse tcp:3000 tcp:3000`，填同一地址。结束后执行 `adb reverse --remove tcp:3000` 并关闭调试。
-- **无线真机**　用下方 HTTPS 地址。应用拒绝局域网明文 HTTP。
+- **iPhone 真机**　参照 [Apple 配置](apple.md)设置签名，使用下方 HTTPS 地址。应用拒绝局域网明文 HTTP。
 
 ## 用手机说一句
 
 征得同意后点「录音」，看到倒计时再说，最长 9 秒。停止后录音附在草稿中，录制中取消或切后台会丢弃。拒绝麦克风权限仍可打字。
 
-电脑启用[本机转写](models.md#录音转写)后，手机刷新并留空原话，点「试转写」发给配对电脑，免费校对后再提交。关闭转写时手填原话。外部转写模式下，留空提交会上传录音给转写服务。
+电脑启用[本机转写](models.md#录音转写)后，手机刷新并留空原话，停止录音后可直接提交，也可先点「试转写」免费校对。关闭转写时手填原话。外部转写模式下，留空提交会上传录音给转写服务。
+
+试着说「明天下午三点和合伙人开会，提前一小时提醒我」。核对日期和时间后，在 iPhone 点「添加到 Apple 日历」，首次使用时按系统提示授权。录音原话随日程一并确认。用模拟器演示时，打开同一台模拟器的「日历」查看结果。
 
 ## 录音提交后没有收到回执
 
@@ -43,7 +42,7 @@
 
 原手机要联网并回到前台才能取消本机通知，离线或停在后台时仍可能响起。其他设备完成待办或撤销连接时也有这个限制。旧版已安排的提醒会在同步时尝试保留，若其他手机已接管，原手机会取消排期。
 
-提醒由 iOS 本机触发，不向合伙人发消息。Android 仅同步服务端记录。
+提醒由 iOS 本机触发，不向合伙人发消息。
 
 ## 在可信网络部署手机入口
 
@@ -68,13 +67,13 @@ nota.example.com {
 }
 ```
 
-勿公开 Web、Lab、数据库或 Expo 端口，勿记录授权头、配对码和请求体。无凭据访问 `/api/device` 应返回 401，`/api/config` 应返回 404。
+勿公开 Web、Lab、数据库或 Metro 端口，勿记录授权头、配对码和请求体。无凭据访问 `/api/device` 应返回 401，`/api/config` 应返回 404。
 
 ## 隐私与断开
 
-- 待重试录音的密文保存在应用本机缓存，密钥单独存于 SecureStore。没有点过「提交」的录音和纯文字草稿不落盘。
-- 手机凭据存于 SecureStore，默认 30 天到期。「断开连接」可撤销凭据。遗失、离线退出或卸载前，在电脑「设备与声纹」解除连接。勿把密码或密钥写入客户端。
+- 待重试录音的密文保存在应用本机缓存，密钥单独存于 iOS 钥匙串。没有点过「提交」的录音和纯文字草稿不落盘。
+- 手机凭据存于 iOS 钥匙串，默认 30 天到期。「断开连接」可撤销凭据。遗失、离线退出或卸载前，在电脑「设备与声纹」解除连接。勿把密码或密钥写入客户端。
 
 ## 最小构建验证
 
-运行 `pnpm exec tsx --test tests/mobile*.test.ts`、`pnpm --filter @nota/mobile typecheck` 和 `pnpm build:mobile`。最后一步仅导出两平台资源到 `apps/mobile/dist`。
+运行 `pnpm exec tsx --test tests/mobile*.test.ts`、`pnpm --filter @nota/mobile typecheck` 和 `pnpm build:mobile`。最后一步只导出 iOS 资源到 `apps/mobile/dist/ios`。原生编译和运行使用 `pnpm mobile:ios`。

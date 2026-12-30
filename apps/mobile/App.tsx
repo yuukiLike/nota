@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StatusBar,
   Text,
@@ -10,7 +9,7 @@ import {
   View,
 } from 'react-native'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
-import * as SecureStore from 'expo-secure-store'
+import NativeNota from './specs/NativeNota'
 import { ApiError, NotaClient, pair, serverUrl, type Connection } from '@nota/client'
 import Notebook from './Notebook'
 import { reminders } from './notifications'
@@ -18,7 +17,6 @@ import { recordings } from './recordingStorage'
 import { Brand, Button, ErrorText, ui } from './ui'
 
 const key = 'nota.mobile.connection.v1'
-const storage = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
 
 function Connect({ onPaired, notice }: { onPaired: (connection: Connection) => void; notice: string }) {
   const [url, setUrl] = useState(__DEV__ ? 'http://127.0.0.1:3000' : '')
@@ -35,15 +33,11 @@ function Connect({ onPaired, notice }: { onPaired: (connection: Connection) => v
     setBusy(true)
     setError('')
     try {
-      const connection = await pair(
-        address,
-        normalized,
-        Platform.OS === 'ios' ? 'iOS · Nota' : 'Android · Nota',
-      )
+      const connection = await pair(address, normalized, 'iOS · Nota')
       setCode('')
       try {
         await recordings.clear()
-        await SecureStore.setItemAsync(key, JSON.stringify(connection), storage)
+        await NativeNota.writeSecret(key, JSON.stringify(connection))
       } catch {
         await new NotaClient(connection).disconnect().catch(() => {})
         setError('无法安全保存登录信息，请在电脑撤销本次连接，解锁设备后重新配对。')
@@ -62,7 +56,7 @@ function Connect({ onPaired, notice }: { onPaired: (connection: Connection) => v
       <Brand />
       <View style={{ gap: 8, marginTop: 12 }}>
         <Text style={ui.title}>连接你的便签</Text>
-        <Text style={ui.body}>在电脑上打开 Nota，点击头像，从「设备与声纹」选择「连接手机」。</Text>
+        <Text style={ui.body}>在电脑上打开 Nota，点「连接设备」→「连接手机」。</Text>
       </View>
       <View style={ui.card}>
         <Text style={ui.subtitle}>服务地址</Text>
@@ -76,11 +70,9 @@ function Connect({ onPaired, notice }: { onPaired: (connection: Connection) => v
           onChangeText={setUrl}
           style={ui.field}
           placeholder="https://…"
-          placeholderTextColor="#71817b"
+          placeholderTextColor="#858077"
         />
-        <Text style={ui.muted}>
-          填写自己的 HTTPS 地址。仅在 iOS 模拟器或已设置 USB 端口转发的 Android 上使用本机地址。
-        </Text>
+        <Text style={ui.muted}>填写自己的 HTTPS 地址。本机地址仅用于 iOS 模拟器。</Text>
         <Text style={ui.subtitle}>一次性配对码</Text>
         <TextInput
           accessibilityLabel="一次性配对码"
@@ -93,7 +85,7 @@ function Connect({ onPaired, notice }: { onPaired: (connection: Connection) => v
           onChangeText={setCode}
           style={ui.field}
           placeholder="12 位配对码，5 分钟有效"
-          placeholderTextColor="#71817b"
+          placeholderTextColor="#858077"
           onSubmitEditing={connect}
         />
         <ErrorText
@@ -117,7 +109,7 @@ export default function App() {
   const [session, setSession] = useState<Connection | null>()
   const [notice, setNotice] = useState('')
   useEffect(() => {
-    SecureStore.getItemAsync(key, storage)
+    NativeNota.readSecret(key)
       .then((raw) => {
         if (!raw) return setSession(null)
         const value = JSON.parse(raw)
@@ -147,12 +139,12 @@ export default function App() {
       notices.push('未能完全清除本机待重试录音。')
     }
     try {
-      await reminders?.clear()
+      await reminders.clear()
     } catch {
       notices.push('未能清除本机提醒，请在系统设置中关闭 Nota 通知。')
     }
     try {
-      await SecureStore.deleteItemAsync(key, storage)
+      await NativeNota.removeSecret(key)
     } catch {
       notices.push('本机凭据未能清除，请在电脑撤销此手机的连接。')
     } finally {
@@ -165,9 +157,9 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={ui.screen}>
         <StatusBar barStyle="dark-content" />
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={ui.screen}>
+        <KeyboardAvoidingView behavior="padding" style={ui.screen}>
           {session === undefined ? (
-            <ActivityIndicator style={ui.screen} color="#176657" />
+            <ActivityIndicator style={ui.screen} color="#292a2d" />
           ) : session ? (
             <Notebook connection={session} onExit={forget} />
           ) : (

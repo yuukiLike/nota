@@ -496,6 +496,12 @@ export default function Composer({
           </button>
         )}
       </div>
+      {used >= 10 && (
+        <p className="sub" role="status">
+          该账号今日 10 次已用完，上海时间零点恢复。所有设备共用额度。
+          {devQuota && '点「重置」可继续测试，录音和待办都会保留。'}
+        </p>
+      )}
     </section>
   )
 }

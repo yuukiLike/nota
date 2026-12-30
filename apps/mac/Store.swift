@@ -3,7 +3,7 @@ import EventKit
 import Foundation
 
 struct Request: Decodable {
-    enum Action: String, Decodable { case write, verify }
+    enum Action: String, Decodable { case write, verify, addCalendar }
     struct Event: Decodable {
         let startAt: String
         let endAt: String

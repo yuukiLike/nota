@@ -1,7 +1,6 @@
 import { calendarDetails } from '@nota/client/apple'
 import { Text, View } from 'react-native'
 import type { CalendarEvent, Todo } from '@nota/client'
-import { apple } from './apple'
 import { canSaveApple } from './reminders'
 import { Button, ui } from './ui'
 
@@ -35,14 +34,10 @@ export function AppleExport({
     return (
       <View style={ui.row}>
         <Text style={ui.muted}>{destination} 的导出结果待核对。</Text>
-        {apple && <Button label="核对导出结果" disabled={disabled} onPress={save} />}
+        <Button label="核对导出结果" disabled={disabled} onPress={save} />
       </View>
     )
   }
-  if (!apple)
-    return todo?.calendar && todo.apple === 'off' ? (
-      <Text style={ui.muted}>日程仅保存在 Nota。</Text>
-    ) : null
   if (todo && !canSaveApple(todo)) {
     if (
       !todo.done &&
